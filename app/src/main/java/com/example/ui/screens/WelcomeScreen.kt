@@ -16,13 +16,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -58,11 +62,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -162,7 +163,6 @@ fun WelcomeScreen(
         LibraryLogic.buildFolderGroups(folders, libraryMedia)
     }
 
-    var folderPromptDismissed by rememberSaveable { mutableStateOf(false) }
     val homeScrollState = rememberScrollState()
     val backdropState = rememberVesperBackdropState()
     val isHeaderScrolled by remember {
@@ -181,6 +181,21 @@ fun WelcomeScreen(
             maxWidth >= 640.dp -> 3
             else -> 2
         }
+        val statusBarsTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val bottomSpacerHeight = when {
+            hasLeftSidebar && hasMiniPlayer -> 112.dp + navBarsBottom
+            hasLeftSidebar -> spacing.lg + navBarsBottom
+            hasMiniPlayer -> 184.dp + navBarsBottom
+            else -> 104.dp + navBarsBottom
+        }
+        val isSoleFoldersEmpty = continueWatchingItems.isEmpty() &&
+            folderGroups.isEmpty() &&
+            nonContinueRecentMedia.isEmpty()
+        val statusBannerReserve = if (!statusMessage.isNullOrBlank()) 76.dp else 0.dp
+        val emptyCardMinHeight = (
+            maxHeight - statusBarsTop - 80.dp - (spacing.sectionSpacing * 2) - 40.dp - bottomSpacerHeight - statusBannerReserve
+        ).coerceAtLeast(300.dp)
 
         Column(
             modifier = Modifier
@@ -192,11 +207,11 @@ fun WelcomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(spacing.sectionSpacing)
         ) {
-            // Clearance for pinned floating glass header so content scrolls seamlessly underneath
+            // Compact clearance for pinned top header with sub-heading
             Spacer(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .height(84.dp)
+                    .height(80.dp)
             )
 
             // Optional scan status notice (e.g. Auto Scan results or Scoped Storage guidance)
@@ -256,9 +271,9 @@ fun WelcomeScreen(
                 )
             }
 
-            // 2. Folder-wise Media Organization section (prompt dismissible cleanly)
+            // 2. Folder-wise Media Organization section
             VesperSectionReveal(
-                visible = folderGroups.isNotEmpty() || !folderPromptDismissed,
+                visible = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 1080.dp)
@@ -271,15 +286,14 @@ fun WelcomeScreen(
                     onAutoScanStorageClick = onAutoScanStorageClick,
                     onAddFolderClick = onAddFolderClick,
                     onRescanClick = onRescanFoldersClick,
-                    onDismissPrompt = { folderPromptDismissed = true },
+                    emptyCardMinHeight = if (isSoleFoldersEmpty) emptyCardMinHeight else null,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            // 3. Recently Played responsive thumbnail grid (excludes Continue Watching items to avoid duplicates;
-            //    hides competing empty box while the Folders setup card is visible)
+            // 3. Recently Played responsive thumbnail grid (excludes Continue Watching items to avoid duplicates)
             VesperSectionReveal(
-                visible = nonContinueRecentMedia.isNotEmpty() || (folderGroups.isEmpty() && folderPromptDismissed),
+                visible = nonContinueRecentMedia.isNotEmpty(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 1080.dp)
@@ -296,24 +310,18 @@ fun WelcomeScreen(
                 )
             }
 
-            // Bottom clearance for phone floating iOS 27 Glass Dock + optional Mini Player bar
-            val bottomSpacerHeight = when {
-                hasLeftSidebar && hasMiniPlayer -> 112.dp
-                hasLeftSidebar -> spacing.lg
-                hasMiniPlayer -> 188.dp
-                else -> 108.dp
-            }
+            // Bottom clearance for phone floating bottom dock + optional Mini Player bar
             Spacer(modifier = Modifier.height(bottomSpacerHeight))
         }
 
-        // Floating frosted-glass header with live backdrop blur pinned at top
+        // Compact top header (clean with sub-heading at top, floating blur pill when scrolled)
         VesperFloatingGlassHeader(
             title = if (hasLeftSidebar) stringResource(R.string.dock_home) else stringResource(R.string.app_name),
             subtitle = stringResource(R.string.brand_tagline),
             isScrolled = isHeaderScrolled,
             backdropState = backdropState,
             leading = if (hasLeftSidebar) null else {
-                { VesperLogoMark(size = if (isHeaderScrolled) 32.dp else 38.dp) }
+                { VesperLogoMark(size = if (isHeaderScrolled) 26.dp else 30.dp) }
             },
             actions = {
                 VesperIconButtonWithTooltip(
@@ -367,7 +375,7 @@ private fun HomeFoldersSection(
     onAutoScanStorageClick: () -> Unit,
     onAddFolderClick: () -> Unit,
     onRescanClick: () -> Unit,
-    onDismissPrompt: () -> Unit,
+    emptyCardMinHeight: androidx.compose.ui.unit.Dp? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = VesperTheme.colors
@@ -386,7 +394,7 @@ private fun HomeFoldersSection(
         ) {
             Text(
                 text = stringResource(R.string.home_folders_title),
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary,
                 modifier = Modifier.semantics { heading() }
             )
@@ -429,27 +437,38 @@ private fun HomeFoldersSection(
 
         if (folderGroups.isEmpty()) {
             Surface(
-                color = colors.panel,
+                color = Color.Transparent,
                 shape = RoundedCornerShape(spacing.panelRadius),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(
+                        if (emptyCardMinHeight != null) {
+                            Modifier.heightIn(min = emptyCardMinHeight)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .testTag("home_folders_empty_card")
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(spacing.md),
-                    verticalArrangement = Arrangement.spacedBy(spacing.md)
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 520.dp)
+                            .padding(
+                                horizontal = spacing.lg,
+                                vertical = if (emptyCardMinHeight != null) spacing.xl else spacing.md
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(spacing.md, Alignment.CenterVertically)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(spacing.itemRadius))
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(spacing.cardRadius))
                                 .background(colors.accentContainer),
                             contentAlignment = Alignment.Center
                         ) {
@@ -457,7 +476,7 @@ private fun HomeFoldersSection(
                                 imageVector = Icons.Rounded.Folder,
                                 contentDescription = null,
                                 tint = colors.accent,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(28.dp)
                             )
                         }
 
@@ -465,79 +484,65 @@ private fun HomeFoldersSection(
                             text = stringResource(R.string.home_folders_empty_body),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textSecondary,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(top = 2.dp)
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
 
-                        IconButton(
-                            onClick = onDismissPrompt,
-                            modifier = Modifier.testTag("home_folders_dismiss_button")
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(spacing.xs)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cd_dismiss_card),
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+                            // Option 1: Auto Scan whole accessible storage without opening folder picker
+                            Button(
+                                onClick = onAutoScanStorageClick,
+                                shape = RoundedCornerShape(999.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.accent,
+                                    contentColor = colors.onAccent
+                                ),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 50.dp)
+                                    .testTag("home_auto_scan_cta")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Folder,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.action_auto_scan_storage),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
 
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(spacing.xs)
-                    ) {
-                        // Option 1: Auto Scan whole accessible storage without opening folder picker
-                        Button(
-                            onClick = onAutoScanStorageClick,
-                            shape = RoundedCornerShape(999.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.accent,
-                                contentColor = colors.onAccent
-                            ),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 50.dp)
-                                .testTag("home_auto_scan_cta")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Folder,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.action_auto_scan_storage),
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-
-                        // Option 2: Explicitly Choose Folder via SAF
-                        androidx.compose.material3.FilledTonalButton(
-                            onClick = onAddFolderClick,
-                            shape = RoundedCornerShape(999.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = colors.panelElevated,
-                                contentColor = colors.textPrimary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 50.dp)
-                                .testTag("home_add_folder_cta")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CreateNewFolder,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.action_choose_folder),
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                            // Option 2: Explicitly Choose Folder via SAF
+                            androidx.compose.material3.FilledTonalButton(
+                                onClick = onAddFolderClick,
+                                shape = RoundedCornerShape(999.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = colors.panelElevated,
+                                    contentColor = colors.textPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 50.dp)
+                                    .testTag("home_add_folder_cta")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CreateNewFolder,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.action_choose_folder),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         }
                     }
                 }
@@ -682,7 +687,7 @@ private fun ContinueWatchingSection(
     ) {
         Text(
             text = stringResource(R.string.continue_watching_title),
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleMedium,
             color = colors.textPrimary,
             modifier = Modifier.semantics { heading() }
         )
@@ -833,6 +838,7 @@ private fun RecentlyPlayedGridSection(
     onRemoveRecent: (String) -> Unit,
     onClearAll: () -> Unit,
     onOpenFilesClick: () -> Unit,
+    emptyCardMinHeight: androidx.compose.ui.unit.Dp? = null,
     modifier: Modifier = Modifier
 ) {
     val spacing = VesperTheme.spacing
@@ -849,7 +855,7 @@ private fun RecentlyPlayedGridSection(
         ) {
             Text(
                 text = stringResource(R.string.recently_played_title),
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary,
                 modifier = Modifier.semantics { heading() }
             )
@@ -882,7 +888,13 @@ private fun RecentlyPlayedGridSection(
                     actionLabel = stringResource(R.string.action_open_file),
                     actionIcon = Icons.Rounded.FolderOpen,
                     actionTestTag = "home_empty_open_button",
-                    onActionClick = onOpenFilesClick
+                    onActionClick = onOpenFilesClick,
+                    fillFullHeight = emptyCardMinHeight != null,
+                    modifier = if (emptyCardMinHeight != null) {
+                        Modifier.heightIn(min = emptyCardMinHeight)
+                    } else {
+                        Modifier
+                    }
                 )
             }
         } else {

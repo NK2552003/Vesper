@@ -5,15 +5,19 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,8 +42,8 @@ data class SegmentedToggleOption<T>(
 )
 
 /**
- * Single-choice segmented toggle group inside one unified pill track (iOS 27 / M3 feel).
- * Ideal for compact fixed choices like Theme Mode (System | Dark | Light) or Skip Length.
+ * Compact single-choice segmented toggle group inside one unified pill track.
+ * Renders a sleek 40.dp visual bar (34.dp inner pills) while preserving full 48.dp touch targets.
  */
 @Composable
 fun <T> VesperSegmentedToggleGroup(
@@ -54,63 +58,81 @@ fun <T> VesperSegmentedToggleGroup(
     val outerShape = RoundedCornerShape(spacing.itemRadius)
     val segmentShape = RoundedCornerShape(spacing.chipRadius)
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(outerShape)
-            .background(containerColor)
-            .padding(spacing.xxs),
-        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
-        verticalAlignment = Alignment.CenterVertically
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
     ) {
-        options.forEach { option ->
-            val isSelected = option.value == selectedValue
-            val bgColor by animateColorAsState(
-                targetValue = if (isSelected) colors.accent else Color.Transparent,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium
-                ),
-                label = "segment_bg_${option.testTag}"
-            )
-            val contentColor by animateColorAsState(
-                targetValue = if (isSelected) colors.onAccent else colors.textSecondary,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium
-                ),
-                label = "segment_fg_${option.testTag}"
-            )
-            val interactionSource = remember(option.testTag) {
-                androidx.compose.foundation.interaction.MutableInteractionSource()
-            }
+        // Compact 40.dp visual track behind the segments
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .clip(outerShape)
+                .background(containerColor)
+        )
 
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .clip(segmentShape)
-                    .background(bgColor)
-                    .semantics { semanticsSelected = isSelected }
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = ripple(bounded = true, color = colors.accent),
-                        role = Role.RadioButton,
-                        onClick = { onSelect(option.value) }
-                    )
-                    .padding(horizontal = 8.dp, vertical = 10.dp)
-                    .testTag(option.testTag)
-            ) {
-                Text(
-                    text = option.label,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEach { option ->
+                val isSelected = option.value == selectedValue
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) colors.accent else Color.Transparent,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
                     ),
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    label = "segment_bg_${option.testTag}"
                 )
+                val contentColor by animateColorAsState(
+                    targetValue = if (isSelected) colors.onAccent else colors.textSecondary,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "segment_fg_${option.testTag}"
+                )
+                val interactionSource = remember(option.testTag) { MutableInteractionSource() }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .semantics { semanticsSelected = isSelected }
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(option.value) }
+                        )
+                        .testTag(option.testTag)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 34.dp)
+                            .clip(segmentShape)
+                            .background(bgColor)
+                            .indication(interactionSource, ripple(bounded = true, color = colors.accent))
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = option.label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = contentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }

@@ -15,15 +15,19 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -248,15 +252,16 @@ fun LibraryScreen(
         else folders.filter { it.displayName.contains(q, ignoreCase = true) }
     }
 
+    val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomContentPadding = when {
-        hasLeftSidebar && hasMiniPlayer -> 116.dp
-        hasLeftSidebar -> 32.dp
-        hasMiniPlayer -> 196.dp
-        else -> 116.dp
+        hasLeftSidebar && hasMiniPlayer -> 112.dp + navBarsBottom
+        hasLeftSidebar -> 24.dp + navBarsBottom
+        hasMiniPlayer -> 184.dp + navBarsBottom
+        else -> 104.dp + navBarsBottom
     }
 
     val headerTopClearance by animateDpAsState(
-        targetValue = if (searchVisible) 156.dp else 92.dp,
+        targetValue = if (searchVisible) 136.dp else 80.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -419,48 +424,64 @@ fun LibraryScreen(
             // Main content: Error / Empty Folders / Folders Browser / Media Grid or List
             when {
                 !errorMessage.isNullOrBlank() -> {
-                    Box(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .verticalScroll(rememberScrollState())
-                            .padding(bottom = bottomContentPadding),
-                        contentAlignment = Alignment.Center
                     ) {
-                        VesperEmptyStateCard(
-                            illustration = VesperIllustrationKind.ERROR_PLAYBACK,
-                            title = stringResource(R.string.error_title_unplayable),
-                            body = errorMessage,
-                            actionLabel = stringResource(R.string.action_try_again),
-                            actionIcon = Icons.Rounded.Refresh,
-                            actionTestTag = "library_error_retry_button",
-                            onActionClick = onRescanClick
-                        )
+                        val minCardHeight = (maxHeight - bottomContentPadding).coerceAtLeast(280.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = bottomContentPadding),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            VesperEmptyStateCard(
+                                illustration = VesperIllustrationKind.ERROR_PLAYBACK,
+                                title = stringResource(R.string.error_title_unplayable),
+                                body = errorMessage,
+                                actionLabel = stringResource(R.string.action_try_again),
+                                actionIcon = Icons.Rounded.Refresh,
+                                actionTestTag = "library_error_retry_button",
+                                onActionClick = onRescanClick,
+                                fillFullHeight = true,
+                                modifier = Modifier.heightIn(min = minCardHeight)
+                            )
+                        }
                     }
                 }
 
                 folders.isEmpty() -> {
-                    Box(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .verticalScroll(emptyScrollState)
-                            .padding(bottom = bottomContentPadding),
-                        contentAlignment = Alignment.Center
                     ) {
-                        VesperEmptyStateCard(
-                            illustration = VesperIllustrationKind.EMPTY_LIBRARY,
-                            title = stringResource(R.string.library_empty_title),
-                            body = stringResource(R.string.library_empty_body),
-                            actionLabel = stringResource(R.string.action_auto_scan_storage),
-                            actionIcon = Icons.Rounded.Folder,
-                            actionTestTag = "library_auto_scan_cta",
-                            onActionClick = onAutoScanStorageClick,
-                            secondaryActionLabel = stringResource(R.string.action_choose_folder),
-                            secondaryActionIcon = Icons.Rounded.CreateNewFolder,
-                            secondaryActionTestTag = "library_add_folder_cta",
-                            onSecondaryActionClick = onAddFolderClick
-                        )
+                        val minCardHeight = (maxHeight - bottomContentPadding).coerceAtLeast(300.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(emptyScrollState)
+                                .padding(bottom = bottomContentPadding),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            VesperEmptyStateCard(
+                                illustration = VesperIllustrationKind.EMPTY_LIBRARY,
+                                title = stringResource(R.string.library_empty_title),
+                                body = stringResource(R.string.library_empty_body),
+                                actionLabel = stringResource(R.string.action_auto_scan_storage),
+                                actionIcon = Icons.Rounded.Folder,
+                                actionTestTag = "library_auto_scan_cta",
+                                onActionClick = onAutoScanStorageClick,
+                                secondaryActionLabel = stringResource(R.string.action_choose_folder),
+                                secondaryActionIcon = Icons.Rounded.CreateNewFolder,
+                                secondaryActionTestTag = "library_add_folder_cta",
+                                onSecondaryActionClick = onAddFolderClick,
+                                fillFullHeight = true,
+                                modifier = Modifier.heightIn(min = minCardHeight)
+                            )
+                        }
                     }
                 }
 
@@ -486,38 +507,46 @@ fun LibraryScreen(
                         activeTab == LibraryTab.VIDEOS -> stringResource(R.string.library_empty_videos_title)
                         else -> stringResource(R.string.library_folder_no_media)
                     }
-                    Box(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .verticalScroll(rememberScrollState())
-                            .padding(bottom = bottomContentPadding),
-                        contentAlignment = Alignment.Center
                     ) {
-                        VesperEmptyStateCard(
-                            illustration = VesperIllustrationKind.EMPTY_LIBRARY,
-                            title = emptyTitle,
-                            body = if (searchQuery.isNotBlank()) {
-                                stringResource(R.string.library_no_search_results)
-                            } else {
-                                stringResource(R.string.library_folder_no_media)
-                            },
-                            actionLabel = if (searchQuery.isNotBlank()) {
-                                stringResource(R.string.action_clear_all)
-                            } else {
-                                stringResource(R.string.library_add_folder)
-                            },
-                            actionIcon = if (searchQuery.isNotBlank()) Icons.Rounded.Close else Icons.Rounded.CreateNewFolder,
-                            actionTestTag = "library_empty_secondary_cta",
-                            onActionClick = {
-                                if (searchQuery.isNotBlank()) {
-                                    onSearchQueryChange("")
-                                    isSearchExpanded = false
+                        val minCardHeight = (maxHeight - bottomContentPadding).coerceAtLeast(280.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = bottomContentPadding),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            VesperEmptyStateCard(
+                                illustration = VesperIllustrationKind.EMPTY_LIBRARY,
+                                title = emptyTitle,
+                                body = if (searchQuery.isNotBlank()) {
+                                    stringResource(R.string.library_no_search_results)
                                 } else {
-                                    onAddFolderClick()
-                                }
-                            }
-                        )
+                                    stringResource(R.string.library_folder_no_media)
+                                },
+                                actionLabel = if (searchQuery.isNotBlank()) {
+                                    stringResource(R.string.action_clear_all)
+                                } else {
+                                    stringResource(R.string.library_add_folder)
+                                },
+                                actionIcon = if (searchQuery.isNotBlank()) Icons.Rounded.Close else Icons.Rounded.CreateNewFolder,
+                                actionTestTag = "library_empty_secondary_cta",
+                                onActionClick = {
+                                    if (searchQuery.isNotBlank()) {
+                                        onSearchQueryChange("")
+                                        isSearchExpanded = false
+                                    } else {
+                                        onAddFolderClick()
+                                    }
+                                },
+                                fillFullHeight = true,
+                                modifier = Modifier.heightIn(min = minCardHeight)
+                            )
+                        }
                     }
                 }
 
@@ -581,7 +610,7 @@ fun LibraryScreen(
             }
         }
 
-        // Floating frosted-glass header with live backdrop blur, heading on left, Search + Refresh on right
+        // Compact top header (clean with sub-heading at top, floating blur pill when scrolled or searching)
         VesperFloatingGlassHeader(
             title = stringResource(R.string.library_title),
             subtitle = if (folders.isEmpty()) {
@@ -679,7 +708,10 @@ fun LibraryScreen(
                     placeholder = {
                         Text(
                             text = stringResource(R.string.library_search_placeholder),
-                            color = colors.textMuted
+                            color = colors.textMuted,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     leadingIcon = {

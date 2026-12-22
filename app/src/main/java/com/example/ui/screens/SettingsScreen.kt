@@ -10,10 +10,11 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,8 +39,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +50,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -529,9 +529,10 @@ fun SettingsScreen(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(tokens.accent)
+                                .background(if (selected) colors.accentContainer else Color.Transparent)
                                 .clickable(role = Role.RadioButton) { onAccentOptionChange(option) }
                                 .semantics {
                                     contentDescription = name
@@ -539,13 +540,21 @@ fun SettingsScreen(
                                 }
                                 .testTag("settings_accent_${option.name.lowercase()}")
                         ) {
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    tint = tokens.onAccent,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(tokens.accent)
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = tokens.onAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -739,9 +748,10 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(if (hasMiniPlayer) 184.dp else 104.dp))
         }
 
-        // Floating frosted-glass header with live backdrop blur pinned at top
+        // Compact top header (clean with sub-heading at top, floating blur pill when scrolled)
         VesperFloatingGlassHeader(
             title = stringResource(R.string.settings_title),
+            subtitle = stringResource(R.string.settings_subtitle),
             isScrolled = isHeaderScrolled,
             backdropState = backdropState,
             maxWidth = 760.dp,
@@ -812,23 +822,35 @@ private fun SelectionChip(
 ) {
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(spacing.chipRadius),
-        color = if (selected) colors.accent else colors.panelElevated,
-        contentColor = if (selected) colors.onAccent else colors.textPrimary,
+    val interactionSource = remember(testTag) { MutableInteractionSource() }
+    val shape = RoundedCornerShape(spacing.chipRadius)
+
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-            .heightIn(min = 48.dp)
+            .minimumInteractiveComponentSize()
             .semantics { semanticsSelected = selected }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onClick
+            )
             .testTag(testTag)
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs)
+            modifier = Modifier
+                .heightIn(min = 34.dp)
+                .clip(shape)
+                .background(if (selected) colors.accent else colors.panelElevated)
+                .indication(interactionSource, ripple(bounded = true, color = colors.accent))
+                .padding(horizontal = 14.dp, vertical = 6.dp)
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
+                color = if (selected) colors.onAccent else colors.textPrimary,
                 maxLines = 1
             )
         }
@@ -885,30 +907,45 @@ private fun StorageActionPill(
     testTag: String
 ) {
     val colors = VesperTheme.colors
-    FilledTonalButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(999.dp),
-        colors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = colors.panelElevated,
-            contentColor = colors.textPrimary
-        ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+    val interactionSource = remember(testTag) { MutableInteractionSource() }
+    val shape = RoundedCornerShape(999.dp)
+
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-            .heightIn(min = 48.dp)
+            .minimumInteractiveComponentSize()
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
             .testTag(testTag)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.accent,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .clip(shape)
+                .background(colors.panelElevated)
+                .indication(interactionSource, ripple(bounded = true, color = colors.accent))
+                .padding(horizontal = 14.dp, vertical = 7.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.textPrimary,
+                maxLines = 1
+            )
+        }
     }
 }
 

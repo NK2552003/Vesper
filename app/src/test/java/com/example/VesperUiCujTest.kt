@@ -177,10 +177,8 @@ class VesperUiCujTest {
         assertEquals(1, autoScanClicks)
         assertEquals(1, addFolderClicks)
 
-        // Closing the prompt hides the empty folder card cleanly
-        composeTestRule.onNodeWithTag("home_folders_dismiss_button").performScrollTo().assertIsDisplayed().performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("home_folders_empty_card").assertDoesNotExist()
+        // No dismiss cross icon cluttering the full-height empty state
+        composeTestRule.onNodeWithTag("home_folders_dismiss_button").assertDoesNotExist()
     }
 
     @Test

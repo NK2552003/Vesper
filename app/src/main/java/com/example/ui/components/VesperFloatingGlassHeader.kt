@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -28,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.testTag
@@ -40,13 +42,10 @@ import com.example.ui.theme.VesperMotion
 import com.example.ui.theme.VesperTheme
 
 /**
- * Floating frosted-glass top header matching [VesperGlassDock].
- *
- * - Displays heading on the left and icon-only actions on the right inside a real-time
- *   blurred glass pill (powered by [VesperBackdropBlurBackground]) so scrolling content
- *   softly blurs right underneath.
- * - On scroll (or when expanded content such as Search is open), smoothly compacts subtitle
- *   and elevates shadow depth using system-aligned Material 3 spacing, margins, and radii.
+ * Compact Android top header that stays completely clean and transparent at the top of a screen
+ * (blending seamlessly with the page background), and smoothly morphs into a floating blurred
+ * pill with heading on the left and icons on the right when the user scrolls down or expands
+ * an inline control (such as Search).
  */
 @Composable
 fun VesperFloatingGlassHeader(
@@ -65,9 +64,13 @@ fun VesperFloatingGlassHeader(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
 
-    val isElevated = isScrolled || isExpanded
+    val showFloating = isScrolled || isExpanded
     val cornerRadius by animateDpAsState(
-        targetValue = if (isExpanded) spacing.cardRadius + spacing.xs else spacing.controlBarRadius,
+        targetValue = when {
+            isExpanded -> spacing.cardRadius + spacing.xxs
+            showFloating -> spacing.controlBarRadius
+            else -> 0.dp
+        },
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -75,20 +78,41 @@ fun VesperFloatingGlassHeader(
         label = "header_corner_radius"
     )
     val shadowElevation by animateDpAsState(
-        targetValue = if (isElevated) 3.dp else 1.dp,
+        targetValue = if (showFloating) 3.dp else 0.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "header_shadow"
     )
-    val innerVerticalPadding by animateDpAsState(
-        targetValue = if (isElevated) spacing.xxs else spacing.xs,
+    val outerHorizontalPadding by animateDpAsState(
+        targetValue = if (showFloating) spacing.sm else spacing.screenMargin,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
-        label = "header_inner_pad_v"
+        label = "header_outer_pad_h"
+    )
+    val outerTopPadding by animateDpAsState(
+        targetValue = if (showFloating) spacing.xxs else spacing.md,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "header_outer_pad_top"
+    )
+    val innerHorizontalPadding by animateDpAsState(
+        targetValue = if (showFloating) spacing.md else 0.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "header_inner_pad_h"
+    )
+    val floatingBgAlpha by animateFloatAsState(
+        targetValue = if (showFloating) 1f else 0f,
+        animationSpec = tween(VesperMotion.FastDurationMs),
+        label = "header_bg_alpha"
     )
 
     val shape = RoundedCornerShape(cornerRadius)
@@ -97,7 +121,12 @@ fun VesperFloatingGlassHeader(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = spacing.screenMargin, vertical = spacing.xs),
+            .padding(
+                start = outerHorizontalPadding,
+                end = outerHorizontalPadding,
+                top = outerTopPadding,
+                bottom = spacing.xxs
+            ),
         contentAlignment = Alignment.TopCenter
     ) {
         Box(
@@ -119,20 +148,24 @@ fun VesperFloatingGlassHeader(
                 )
                 .testTag(headerTestTag)
         ) {
-            // Clean Android surface color + backdrop blur only (no gradient/glass shine)
-            VesperBackdropBlurBackground(
-                backdropState = backdropState,
-                shape = shape,
-                tintColor = colors.glassDock,
-                fallbackTintColor = colors.glassDockFallback,
-                blurRadius = 20.dp,
-                modifier = Modifier.matchParentSize()
-            )
+            // Transparent at top so background matches screen cleanly; floating blur pill on scroll
+            if (floatingBgAlpha > 0.01f) {
+                VesperBackdropBlurBackground(
+                    backdropState = backdropState,
+                    shape = shape,
+                    tintColor = colors.glassDock,
+                    fallbackTintColor = colors.glassDockFallback,
+                    blurRadius = 20.dp,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .alpha(floatingBgAlpha)
+                )
+            }
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = spacing.md, vertical = innerVerticalPadding)
+                    .padding(horizontal = innerHorizontalPadding, vertical = 2.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -144,7 +177,7 @@ fun VesperFloatingGlassHeader(
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                     ) {
                         if (leading != null) {
                             leading()
@@ -152,10 +185,10 @@ fun VesperFloatingGlassHeader(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = title,
-                                style = if (isElevated) {
-                                    MaterialTheme.typography.titleLarge
+                                style = if (showFloating) {
+                                    MaterialTheme.typography.titleMedium
                                 } else {
-                                    MaterialTheme.typography.headlineSmall
+                                    MaterialTheme.typography.titleLarge
                                 },
                                 color = colors.textPrimary,
                                 maxLines = 1,
@@ -163,7 +196,7 @@ fun VesperFloatingGlassHeader(
                                 modifier = Modifier.semantics { heading() }
                             )
                             AnimatedVisibility(
-                                visible = !subtitle.isNullOrBlank() && !isElevated,
+                                visible = !subtitle.isNullOrBlank() && !showFloating,
                                 enter = expandVertically(tween(VesperMotion.FastDurationMs)) +
                                     fadeIn(tween(VesperMotion.FastDurationMs)),
                                 exit = shrinkVertically(tween(VesperMotion.FastDurationMs)) +
@@ -206,7 +239,7 @@ fun VesperFloatingGlassHeader(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = spacing.xs, bottom = spacing.xxs),
+                                .padding(top = spacing.xxs, bottom = spacing.xs),
                             content = expandedContent
                         )
                     }

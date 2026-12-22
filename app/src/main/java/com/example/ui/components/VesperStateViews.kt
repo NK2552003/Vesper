@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -61,23 +62,24 @@ fun VesperEmptyStateCard(
     secondaryActionLabel: String? = null,
     secondaryActionIcon: ImageVector? = null,
     secondaryActionTestTag: String = "state_secondary_action",
-    onSecondaryActionClick: (() -> Unit)? = null
+    onSecondaryActionClick: (() -> Unit)? = null,
+    fillFullHeight: Boolean = false
 ) {
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val hasSecondary = secondaryActionLabel != null && onSecondaryActionClick != null
 
     Surface(
-        color = colors.panel,
+        color = Color.Transparent,
         shape = RoundedCornerShape(spacing.panelRadius),
         modifier = modifier
-            .widthIn(max = 460.dp)
+            .widthIn(max = if (fillFullHeight) 760.dp else 460.dp)
             .fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(spacing.cardPadding),
+                .padding(horizontal = spacing.lg, vertical = if (fillFullHeight) spacing.xl else spacing.cardPadding),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {

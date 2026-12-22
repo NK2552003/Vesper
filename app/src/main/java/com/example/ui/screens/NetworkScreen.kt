@@ -12,16 +12,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -143,13 +148,27 @@ fun NetworkScreen(
         derivedStateOf { networkScrollState.value > 12 }
     }
 
-    Box(
+    val statusBarsTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomClearance = when {
+        hasLeftSidebar && hasMiniPlayer -> 112.dp + navBarsBottom
+        hasLeftSidebar -> spacing.lg + navBarsBottom
+        hasMiniPlayer -> 184.dp + navBarsBottom
+        else -> 104.dp + navBarsBottom
+    }
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
             .testTag("network_screen"),
         contentAlignment = Alignment.TopCenter
     ) {
+        val offlineReserve = if (isOffline) 68.dp else 0.dp
+        val emptyHistoryMinHeight = (
+            maxHeight - statusBarsTop - 80.dp - 270.dp - offlineReserve - bottomClearance
+        ).coerceAtLeast(220.dp)
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -163,7 +182,7 @@ fun NetworkScreen(
             Spacer(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .height(84.dp)
+                    .height(80.dp)
             )
 
             // Offline status banner when connectivity drops
@@ -216,7 +235,10 @@ fun NetworkScreen(
                         placeholder = {
                             Text(
                                 text = stringResource(R.string.stream_url_placeholder),
-                                color = colors.textMuted
+                                color = colors.textMuted,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         trailingIcon = {
@@ -378,7 +400,7 @@ fun NetworkScreen(
             ) {
                 Text(
                     text = stringResource(R.string.stream_history_title),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     modifier = Modifier.semantics { heading() }
                 )
@@ -405,7 +427,9 @@ fun NetworkScreen(
                     VesperEmptyStateCard(
                         illustration = VesperIllustrationKind.EMPTY_NETWORK,
                         title = stringResource(R.string.stream_history_title),
-                        body = stringResource(R.string.stream_history_empty)
+                        body = stringResource(R.string.stream_history_empty),
+                        fillFullHeight = true,
+                        modifier = Modifier.heightIn(min = emptyHistoryMinHeight)
                     )
                 }
             } else {
@@ -488,16 +512,10 @@ fun NetworkScreen(
                 }
             }
 
-            val bottomClearance = when {
-                hasLeftSidebar && hasMiniPlayer -> 112.dp
-                hasLeftSidebar -> spacing.lg
-                hasMiniPlayer -> 188.dp
-                else -> 108.dp
-            }
             Spacer(modifier = Modifier.height(bottomClearance))
         }
 
-        // Floating frosted-glass header with live backdrop blur pinned at top
+        // Compact top header (clean with sub-heading at top, floating blur pill when scrolled)
         VesperFloatingGlassHeader(
             title = stringResource(R.string.dock_network),
             subtitle = stringResource(R.string.stream_url_label),

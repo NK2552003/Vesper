@@ -161,7 +161,7 @@ fun AboutScreen(
             Spacer(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .height(80.dp)
+                    .height(72.dp)
             )
 
             // Brand & version hero card
