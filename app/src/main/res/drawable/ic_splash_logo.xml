@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer architectural rounded frame inside Android 12+ splash safe circle -->
+    <path
+        android:fillColor="#161619"
+        android:pathData="M34,26 L74,26 Q82,26 82,34 L82,74 Q82,82 74,82 L34,82 Q26,82 26,74 L26,34 Q26,26 34,26 Z" />
+    <!-- Champagne gold geometric play aperture mark -->
+    <path
+        android:fillColor="#C9A96E"
+        android:pathData="M45,38.5 L45,69.5 Q45,72 47.2,70.7 L71.2,55.2 Q73,54 71.2,52.8 L47.2,37.3 Q45,36 45,38.5 Z" />
+    <!-- Subtle inner obsidian architectural facet -->
+    <path
+        android:fillColor="#0C0C0E"
+        android:pathData="M51,46.8 L51,61.2 L62.2,54 Z" />
+</vector>

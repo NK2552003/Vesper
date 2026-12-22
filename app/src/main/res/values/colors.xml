@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="vesper_bg">#0C0C0E</color>
+    <color name="vesper_surface">#161619</color>
+    <color name="vesper_accent">#C9A96E</color>
+</resources>

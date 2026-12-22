@@ -1,0 +1,6 @@
+{
+  "name": "Vesper",
+  "description": "Cinematic local video and audio media player with translucent floating controls, touch gestures, drag-and-drop, and keyboard shortcuts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

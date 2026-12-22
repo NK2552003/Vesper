@@ -1,0 +1,759 @@
+package com.example.data
+
+import android.content.ContentUris
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.LruCache
+import androidx.documentfile.provider.DocumentFile
+import com.example.playback.MediaKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.Locale
+
+data class LibraryScanProgress(
+    val scannedCount: Int = 0,
+    val totalCount: Int = 0,
+    val currentFileName: String = ""
+) {
+    val fraction: Float
+        get() = if (totalCount > 0) (scannedCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) else 0f
+}
+
+data class AutoScanResult(
+    val foundItems: Int,
+    val folderCount: Int,
+    val scopedStorageLimited: Boolean
+)
+
+/**
+ * Local Media Library repository backed by SAF persistable folder grants, Room indexing,
+ * incremental background scan progress reporting, and cached JPEG thumbnails inside cacheDir.
+ */
+class LibraryRepository(
+    private val appContext: Context,
+    private val dao: LibraryDao
+) {
+    val folders: Flow<List<LibraryFolderEntity>> = dao.observeFolders()
+    val allMedia: Flow<List<LibraryMediaEntity>> = dao.observeAllMedia()
+
+    private val thumbDir: File by lazy {
+        File(appContext.cacheDir, "vesper_thumbs").apply { if (!exists()) mkdirs() }
+    }
+
+    suspend fun addAndScanFolder(
+        treeUri: Uri,
+        onProgress: (LibraryScanProgress) -> Unit = {}
+    ): Int = withContext(Dispatchers.IO) {
+        val root = DocumentFile.fromTreeUri(appContext, treeUri) ?: return@withContext 0
+        val treeKey = treeUri.toString()
+        val displayName = root.name?.takeIf { it.isNotBlank() }
+            ?: treeUri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/')
+            ?: "Media Folder"
+
+        val now = System.currentTimeMillis()
+        dao.upsertFolder(
+            LibraryFolderEntity(
+                treeUriString = treeKey,
+                displayName = displayName,
+                addedAtMs = now,
+                lastScannedAtMs = now,
+                itemCount = 0
+            )
+        )
+        scanFolderInternal(treeUri, displayName, addedAtMs = now, onProgress = onProgress)
+    }
+
+    suspend fun rescanAllFolders(
+        onProgress: (LibraryScanProgress) -> Unit = {}
+    ): Int = withContext(Dispatchers.IO) {
+        val allFolders = dao.getAllFolders()
+        val hasStorageFolders = allFolders.any { it.treeUriString.startsWith(STORAGE_BUCKET_PREFIX) }
+        val safFolders = allFolders.filterNot { it.treeUriString.startsWith(STORAGE_BUCKET_PREFIX) }
+        var total = 0
+        if (hasStorageFolders) {
+            total += scanAccessibleDeviceStorage(onProgress).foundItems
+        }
+        for (folder in safFolders) {
+            total += scanFolderInternal(
+                treeUri = Uri.parse(folder.treeUriString),
+                displayName = folder.displayName,
+                addedAtMs = folder.addedAtMs,
+                onProgress = onProgress
+            )
+        }
+        total
+    }
+
+    /**
+     * Automatically scans all OS-accessible device storage (MediaStore + readable storage roots
+     * + any already-granted SAF folders) WITHOUT opening a folder picker dialog, organizing every
+     * discovered video and audio item into its real folder bucket.
+     */
+    suspend fun autoScanStorage(
+        onProgress: (LibraryScanProgress) -> Unit = {}
+    ): AutoScanResult = withContext(Dispatchers.IO) {
+        val storageResult = scanAccessibleDeviceStorage(onProgress)
+        val safFolders = dao.getAllFolders().filterNot { it.treeUriString.startsWith(STORAGE_BUCKET_PREFIX) }
+        var safTotal = 0
+        for (folder in safFolders) {
+            safTotal += scanFolderInternal(
+                treeUri = Uri.parse(folder.treeUriString),
+                displayName = folder.displayName,
+                addedAtMs = folder.addedAtMs,
+                onProgress = onProgress
+            )
+        }
+        val combinedItems = storageResult.foundItems + safTotal
+        val combinedFolders = dao.getAllFolders().size
+        AutoScanResult(
+            foundItems = combinedItems,
+            folderCount = combinedFolders,
+            scopedStorageLimited = combinedItems == 0 && storageResult.scopedStorageLimited
+        )
+    }
+
+    private data class DiscoveredStorageEntry(
+        val uri: Uri,
+        val folderBucketKey: String,
+        val folderDisplayName: String,
+        val title: String,
+        val kind: MediaKind,
+        val durationMs: Long,
+        val sizeBytes: Long,
+        val dateModifiedMs: Long,
+        val width: Int,
+        val height: Int
+    )
+
+    private suspend fun scanAccessibleDeviceStorage(
+        onProgress: (LibraryScanProgress) -> Unit
+    ): AutoScanResult {
+        onProgress(LibraryScanProgress(scannedCount = 0, totalCount = 0, currentFileName = "Device Storage"))
+        val discoveredByUri = linkedMapOf<String, DiscoveredStorageEntry>()
+        var hitRestriction = false
+
+        // 1. Query MediaStore (Video + Audio) without prohibited broad storage permissions
+        val mediaStoreSources = listOf(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI to MediaKind.VIDEO,
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to MediaKind.AUDIO
+        )
+        for ((contentUri, kind) in mediaStoreSources) {
+            try {
+                val projection = buildList {
+                    add(MediaStore.MediaColumns._ID)
+                    add(MediaStore.MediaColumns.DISPLAY_NAME)
+                    add(MediaStore.MediaColumns.SIZE)
+                    add(MediaStore.MediaColumns.DATE_MODIFIED)
+                    add(MediaStore.MediaColumns.DURATION)
+                    if (kind == MediaKind.VIDEO) {
+                        add(MediaStore.MediaColumns.WIDTH)
+                        add(MediaStore.MediaColumns.HEIGHT)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        add(MediaStore.MediaColumns.RELATIVE_PATH)
+                        add(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+                    }
+                }.toTypedArray()
+
+                appContext.contentResolver.query(
+                    contentUri,
+                    projection,
+                    null,
+                    null,
+                    "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+                )?.use { cursor ->
+                    val idIdx = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+                    val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                    val modIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+                    val durIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DURATION)
+                    val wIdx = cursor.getColumnIndex(MediaStore.MediaColumns.WIDTH)
+                    val hIdx = cursor.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
+                    val relIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                    } else -1
+                    val bucketIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cursor.getColumnIndex(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+                    } else -1
+
+                    while (cursor.moveToNext() && discoveredByUri.size < MAX_ITEMS_PER_FOLDER) {
+                        if (idIdx < 0) continue
+                        val id = cursor.getLong(idIdx)
+                        val itemUri = ContentUris.withAppendedId(contentUri, id)
+                        val rawTitle = if (nameIdx >= 0) cursor.getString(nameIdx) else null
+                        val title = rawTitle?.takeIf { it.isNotBlank() } ?: "Device Media"
+                        val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx).coerceAtLeast(0L) else 0L
+                        val modSec = if (modIdx >= 0) cursor.getLong(modIdx).coerceAtLeast(0L) else 0L
+                        val dur = if (durIdx >= 0) cursor.getLong(durIdx).coerceAtLeast(0L) else 0L
+                        val width = if (wIdx >= 0) cursor.getInt(wIdx).coerceAtLeast(0) else 0
+                        val height = if (hIdx >= 0) cursor.getInt(hIdx).coerceAtLeast(0) else 0
+
+                        val relPath = if (relIdx >= 0) cursor.getString(relIdx)?.trim('/') else null
+                        val bucketName = if (bucketIdx >= 0) cursor.getString(bucketIdx)?.takeIf { it.isNotBlank() } else null
+                        val normalizedFolder = relPath?.takeIf { it.isNotBlank() } ?: bucketName ?: "Device Storage"
+                        val folderDisplay = normalizedFolder.substringAfterLast('/').ifBlank { "Device Storage" }
+                        val bucketKey = "$STORAGE_BUCKET_PREFIX$normalizedFolder"
+
+                        discoveredByUri[itemUri.toString()] = DiscoveredStorageEntry(
+                            uri = itemUri,
+                            folderBucketKey = bucketKey,
+                            folderDisplayName = folderDisplay,
+                            title = title,
+                            kind = kind,
+                            durationMs = dur,
+                            sizeBytes = size,
+                            dateModifiedMs = if (modSec > 0L) modSec * 1_000L else 0L,
+                            width = width,
+                            height = height
+                        )
+                    }
+                }
+            } catch (_: SecurityException) {
+                hitRestriction = true
+            } catch (_: Exception) {
+                // Best-effort MediaStore query
+            }
+        }
+
+        // 2. Scan readable external & app media storage directories recursively
+        val candidateRoots = linkedSetOf<File>()
+        runCatching {
+            val primary = Environment.getExternalStorageDirectory()
+            if (primary != null && primary.exists()) {
+                val standardMediaDirs = listOf(
+                    "Movies", "Music", "Download", "Downloads", "DCIM", "Podcasts", "Audiobooks", "Videos"
+                )
+                standardMediaDirs.forEach { childName ->
+                    val dir = File(primary, childName)
+                    if (dir.exists() && dir.isDirectory && dir.canRead()) {
+                        candidateRoots.add(dir)
+                    } else if (dir.exists() && !dir.canRead()) {
+                        hitRestriction = true
+                    }
+                }
+            }
+        }
+        runCatching {
+            appContext.getExternalFilesDirs(null)?.filterNotNull()?.forEach { dir ->
+                if (dir.exists() && dir.isDirectory && dir.canRead()) candidateRoots.add(dir)
+            }
+        }
+        @Suppress("DEPRECATION")
+        runCatching {
+            appContext.externalMediaDirs?.filterNotNull()?.forEach { dir ->
+                if (dir.exists() && dir.isDirectory && dir.canRead()) candidateRoots.add(dir)
+            }
+        }
+
+        fun traverseFileDir(dir: File, depth: Int) {
+            if (depth > MAX_SCAN_DEPTH || discoveredByUri.size >= MAX_ITEMS_PER_FOLDER) return
+            val children = try {
+                dir.listFiles()
+            } catch (_: SecurityException) {
+                hitRestriction = true
+                null
+            } catch (_: Exception) {
+                null
+            } ?: return
+
+            for (child in children) {
+                if (discoveredByUri.size >= MAX_ITEMS_PER_FOLDER) break
+                val name = child.name
+                if (name.startsWith(".")) continue
+                if (child.isDirectory) {
+                    if (name.equals("Android", ignoreCase = true) && depth == 0) continue
+                    traverseFileDir(child, depth + 1)
+                } else if (child.isFile && child.canRead()) {
+                    val kind = classifyFileName(name)
+                    if (kind != MediaKind.UNKNOWN) {
+                        val fileUri = Uri.fromFile(child)
+                        val key = fileUri.toString()
+                        if (!discoveredByUri.containsKey(key)) {
+                            val parent = child.parentFile
+                            val folderDisplay = parent?.name?.takeIf { it.isNotBlank() } ?: "Device Storage"
+                            val folderKey = "$STORAGE_BUCKET_PREFIX${parent?.absolutePath ?: folderDisplay}"
+                            discoveredByUri[key] = DiscoveredStorageEntry(
+                                uri = fileUri,
+                                folderBucketKey = folderKey,
+                                folderDisplayName = folderDisplay,
+                                title = name,
+                                kind = kind,
+                                durationMs = 0L,
+                                sizeBytes = child.length().coerceAtLeast(0L),
+                                dateModifiedMs = child.lastModified().coerceAtLeast(0L),
+                                width = 0,
+                                height = 0
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        for (rootDir in candidateRoots) {
+            traverseFileDir(rootDir, 0)
+        }
+
+        val discoveredList = discoveredByUri.values.toList()
+        val existingStorageFolders = dao.getAllFolders().filter { it.treeUriString.startsWith(STORAGE_BUCKET_PREFIX) }
+        val existingItemsByUri = existingStorageFolders
+            .flatMap { dao.getMediaForFolder(it.treeUriString) }
+            .associateBy { it.uriString }
+
+        val total = discoveredList.size
+        onProgress(LibraryScanProgress(scannedCount = 0, totalCount = total, currentFileName = "Device Storage"))
+
+        val now = System.currentTimeMillis()
+        val activeUris = HashSet<String>(total)
+        val countByFolder = linkedMapOf<String, Int>()
+        val displayByFolder = linkedMapOf<String, String>()
+        val batchBuffer = mutableListOf<LibraryMediaEntity>()
+
+        discoveredList.forEachIndexed { index, entry ->
+            val uriStr = entry.uri.toString()
+            activeUris.add(uriStr)
+            countByFolder[entry.folderBucketKey] = (countByFolder[entry.folderBucketKey] ?: 0) + 1
+            displayByFolder.putIfAbsent(entry.folderBucketKey, entry.folderDisplayName)
+
+            onProgress(
+                LibraryScanProgress(
+                    scannedCount = index,
+                    totalCount = total,
+                    currentFileName = entry.title
+                )
+            )
+
+            val prev = existingItemsByUri[uriStr]
+            val thumbExists = prev?.thumbnailPath?.let { File(it).exists() } == true
+            val entity = if (prev != null &&
+                prev.sizeBytes == entry.sizeBytes &&
+                prev.dateModifiedMs == entry.dateModifiedMs &&
+                (entry.kind == MediaKind.AUDIO || thumbExists)
+            ) {
+                prev.copy(
+                    folderTreeUri = entry.folderBucketKey,
+                    title = entry.title,
+                    mediaKind = entry.kind.name
+                )
+            } else {
+                val extracted = extractMetadataAndThumbnail(
+                    uri = entry.uri,
+                    folderTreeUri = entry.folderBucketKey,
+                    title = entry.title,
+                    kind = entry.kind,
+                    sizeBytes = entry.sizeBytes,
+                    dateModifiedMs = entry.dateModifiedMs
+                )
+                extracted.copy(
+                    durationMs = if (extracted.durationMs > 0L) extracted.durationMs else entry.durationMs,
+                    width = if (extracted.width > 0) extracted.width else entry.width,
+                    height = if (extracted.height > 0) extracted.height else entry.height
+                )
+            }
+
+            batchBuffer.add(entity)
+            if (batchBuffer.size >= INCREMENTAL_UPSERT_BATCH) {
+                dao.upsertMediaItems(batchBuffer.toList())
+                batchBuffer.clear()
+            }
+        }
+
+        if (batchBuffer.isNotEmpty()) {
+            dao.upsertMediaItems(batchBuffer.toList())
+            batchBuffer.clear()
+        }
+
+        // Clean up stale storage-scanned items & empty stale storage folders
+        existingItemsByUri.values
+            .filterNot { it.uriString in activeUris }
+            .forEach { stale ->
+                stale.thumbnailPath?.let { runCatching { File(it).delete() } }
+                dao.deleteMediaByUri(stale.uriString)
+            }
+
+        val activeFolderKeys = countByFolder.keys
+        existingStorageFolders
+            .filterNot { it.treeUriString in activeFolderKeys }
+            .forEach { staleFolder -> dao.deleteFolder(staleFolder.treeUriString) }
+
+        val existingAddedMap = existingStorageFolders.associate { it.treeUriString to it.addedAtMs }
+        countByFolder.forEach { (bucketKey, itemCount) ->
+            dao.upsertFolder(
+                LibraryFolderEntity(
+                    treeUriString = bucketKey,
+                    displayName = displayByFolder[bucketKey] ?: "Device Storage",
+                    addedAtMs = existingAddedMap[bucketKey] ?: now,
+                    lastScannedAtMs = now,
+                    itemCount = itemCount
+                )
+            )
+        }
+
+        onProgress(LibraryScanProgress(scannedCount = total, totalCount = total, currentFileName = ""))
+        return AutoScanResult(
+            foundItems = total,
+            folderCount = countByFolder.size,
+            scopedStorageLimited = total == 0 && (hitRestriction || Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        )
+    }
+
+    suspend fun removeFolder(treeUriString: String) = withContext(Dispatchers.IO) {
+        val existing = dao.getMediaForFolder(treeUriString)
+        existing.forEach { item ->
+            item.thumbnailPath?.let { path ->
+                runCatching { File(path).delete() }
+            }
+        }
+        dao.deleteMediaForFolder(treeUriString)
+        dao.deleteFolder(treeUriString)
+    }
+
+    /**
+     * Removes a single media item from Vesper's Library index and cached thumbnail store.
+     * Optionally attempts to delete the underlying SAF document when explicitly confirmed.
+     */
+    suspend fun deleteMediaItem(
+        item: LibraryMediaEntity,
+        deleteUnderlyingFile: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        var fileDeleted = true
+        if (deleteUnderlyingFile) {
+            fileDeleted = try {
+                val doc = DocumentFile.fromSingleUri(appContext, Uri.parse(item.uriString))
+                doc?.delete() == true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        item.thumbnailPath?.let { path ->
+            runCatching { File(path).delete() }
+        }
+        dao.deleteMediaByUri(item.uriString)
+
+        // Update parent folder count cleanly
+        val folder = dao.getAllFolders().firstOrNull { it.treeUriString == item.folderTreeUri }
+        if (folder != null) {
+            val remainingCount = dao.getMediaForFolder(item.folderTreeUri).size
+            dao.upsertFolder(folder.copy(itemCount = remainingCount))
+        }
+        fileDeleted
+    }
+
+    private suspend fun scanFolderInternal(
+        treeUri: Uri,
+        displayName: String,
+        addedAtMs: Long,
+        onProgress: (LibraryScanProgress) -> Unit
+    ): Int {
+        val root = DocumentFile.fromTreeUri(appContext, treeUri) ?: return 0
+        val treeKey = treeUri.toString()
+        val existingMap = dao.getMediaForFolder(treeKey).associateBy { it.uriString }
+        val discovered = mutableListOf<DocumentFile>()
+
+        fun traverse(dir: DocumentFile, depth: Int) {
+            if (depth > MAX_SCAN_DEPTH || discovered.size >= MAX_ITEMS_PER_FOLDER) return
+            val children = try {
+                dir.listFiles()
+            } catch (_: Exception) {
+                emptyArray()
+            }
+            for (child in children) {
+                if (discovered.size >= MAX_ITEMS_PER_FOLDER) break
+                if (child.isDirectory) {
+                    traverse(child, depth + 1)
+                } else if (child.isFile && classifyDocumentFile(child) != MediaKind.UNKNOWN) {
+                    discovered.add(child)
+                }
+            }
+        }
+
+        traverse(root, 0)
+
+        val total = discovered.size
+        onProgress(LibraryScanProgress(scannedCount = 0, totalCount = total, currentFileName = displayName))
+
+        val indexedItems = mutableListOf<LibraryMediaEntity>()
+        val batchBuffer = mutableListOf<LibraryMediaEntity>()
+        val activeUris = HashSet<String>(total)
+
+        discovered.forEachIndexed { index, doc ->
+            val uriStr = doc.uri.toString()
+            activeUris.add(uriStr)
+            val kind = classifyDocumentFile(doc)
+            val title = doc.name?.takeIf { it.isNotBlank() } ?: "Local Media"
+            val sizeBytes = doc.length().coerceAtLeast(0L)
+            val modifiedMs = doc.lastModified().coerceAtLeast(0L)
+
+            onProgress(
+                LibraryScanProgress(
+                    scannedCount = index,
+                    totalCount = total,
+                    currentFileName = title
+                )
+            )
+
+            val prev = existingMap[uriStr]
+            val thumbExists = prev?.thumbnailPath?.let { File(it).exists() } == true
+            val entity = if (prev != null &&
+                prev.sizeBytes == sizeBytes &&
+                prev.dateModifiedMs == modifiedMs &&
+                (kind == MediaKind.AUDIO || thumbExists)
+            ) {
+                prev.copy(title = title, mediaKind = kind.name)
+            } else {
+                extractMetadataAndThumbnail(
+                    uri = doc.uri,
+                    folderTreeUri = treeKey,
+                    title = title,
+                    kind = kind,
+                    sizeBytes = sizeBytes,
+                    dateModifiedMs = modifiedMs
+                )
+            }
+            indexedItems.add(entity)
+            batchBuffer.add(entity)
+
+            if (batchBuffer.size >= INCREMENTAL_UPSERT_BATCH) {
+                dao.upsertMediaItems(batchBuffer.toList())
+                batchBuffer.clear()
+            }
+        }
+
+        if (batchBuffer.isNotEmpty()) {
+            dao.upsertMediaItems(batchBuffer.toList())
+            batchBuffer.clear()
+        }
+
+        // Remove deleted/moved files from Room and clean up their cached thumbnails
+        existingMap.values
+            .filterNot { it.uriString in activeUris }
+            .forEach { stale ->
+                stale.thumbnailPath?.let { runCatching { File(it).delete() } }
+                dao.deleteMediaByUri(stale.uriString)
+            }
+
+        dao.upsertFolder(
+            LibraryFolderEntity(
+                treeUriString = treeKey,
+                displayName = displayName,
+                addedAtMs = addedAtMs,
+                lastScannedAtMs = System.currentTimeMillis(),
+                itemCount = indexedItems.size
+            )
+        )
+
+        onProgress(LibraryScanProgress(scannedCount = total, totalCount = total, currentFileName = ""))
+        return indexedItems.size
+    }
+
+    private fun extractMetadataAndThumbnail(
+        uri: Uri,
+        folderTreeUri: String,
+        title: String,
+        kind: MediaKind,
+        sizeBytes: Long,
+        dateModifiedMs: Long
+    ): LibraryMediaEntity {
+        var durationMs = 0L
+        var width = 0
+        var height = 0
+        var thumbPath: String? = null
+
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(appContext, uri)
+            durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()
+                ?.coerceAtLeast(0L) ?: 0L
+
+            if (kind == MediaKind.VIDEO) {
+                width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                    ?.toIntOrNull() ?: 0
+                height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                    ?.toIntOrNull() ?: 0
+
+                val sampleTimeUs = if (durationMs > 4_000L) {
+                    (durationMs * 1000L / 8L).coerceAtMost(12_000_000L)
+                } else {
+                    0L
+                }
+                val rawFrame = retriever.getFrameAtTime(
+                    sampleTimeUs,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                ) ?: retriever.frameAtTime
+
+                if (rawFrame != null) {
+                    thumbPath = saveScaledThumbnail(uri.toString(), rawFrame)
+                    rawFrame.recycle()
+                }
+            } else if (kind == MediaKind.AUDIO) {
+                val artBytes = retriever.embeddedPicture
+                if (artBytes != null && artBytes.isNotEmpty()) {
+                    val bmp = BitmapFactory.decodeByteArray(artBytes, 0, artBytes.size)
+                    if (bmp != null) {
+                        thumbPath = saveScaledThumbnail(uri.toString(), bmp)
+                        bmp.recycle()
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Corrupt/unsupported container metadata still indexes gracefully
+        } finally {
+            runCatching { retriever.release() }
+        }
+
+        return LibraryMediaEntity(
+            uriString = uri.toString(),
+            folderTreeUri = folderTreeUri,
+            title = title,
+            mediaKind = kind.name,
+            durationMs = durationMs,
+            sizeBytes = sizeBytes,
+            dateModifiedMs = dateModifiedMs,
+            width = width,
+            height = height,
+            thumbnailPath = thumbPath
+        )
+    }
+
+    private fun saveScaledThumbnail(uriKey: String, source: Bitmap): String? {
+        return try {
+            val targetMaxW = 360
+            val scale = (targetMaxW.toFloat() / source.width.coerceAtLeast(1)).coerceAtMost(1f)
+            val dstW = (source.width * scale).toInt().coerceAtLeast(1)
+            val dstH = (source.height * scale).toInt().coerceAtLeast(1)
+            val scaled = if (scale < 0.99f) {
+                Bitmap.createScaledBitmap(source, dstW, dstH, true)
+            } else {
+                source
+            }
+
+            val outFile = File(thumbDir, "${sha256Short(uriKey)}.jpg")
+            FileOutputStream(outFile).use { fos ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 82, fos)
+            }
+            if (scaled !== source) scaled.recycle()
+            outFile.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun calculateThumbnailCacheBytes(): Long = withContext(Dispatchers.IO) {
+        if (!thumbDir.exists()) return@withContext 0L
+        thumbDir.listFiles()?.sumOf { file -> if (file.isFile) file.length().coerceAtLeast(0L) else 0L } ?: 0L
+    }
+
+    suspend fun clearThumbnailCache(): Long = withContext(Dispatchers.IO) {
+        memoryThumbCache.evictAll()
+        var reclaimed = 0L
+        if (thumbDir.exists()) {
+            thumbDir.listFiles()?.forEach { file ->
+                if (file.isFile) {
+                    val size = file.length().coerceAtLeast(0L)
+                    if (runCatching { file.delete() }.getOrDefault(false)) {
+                        reclaimed += size
+                    }
+                }
+            }
+        }
+        reclaimed
+    }
+
+    private fun sha256Short(input: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
+        return bytes.take(12).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun classifyDocumentFile(file: DocumentFile): MediaKind {
+        val type = file.type?.lowercase(Locale.US)
+        if (type != null) {
+            if (type.startsWith("video/")) return MediaKind.VIDEO
+            if (type.startsWith("audio/")) return MediaKind.AUDIO
+        }
+        val name = file.name ?: return MediaKind.UNKNOWN
+        return classifyFileName(name)
+    }
+
+    private fun classifyFileName(rawName: String): MediaKind {
+        val name = rawName.lowercase(Locale.US)
+        if (VIDEO_EXTENSIONS.any { name.endsWith(it) }) return MediaKind.VIDEO
+        if (AUDIO_EXTENSIONS.any { name.endsWith(it) }) return MediaKind.AUDIO
+        return MediaKind.UNKNOWN
+    }
+
+    companion object {
+        const val STORAGE_BUCKET_PREFIX = "storage::"
+        private const val MAX_SCAN_DEPTH = 6
+        private const val MAX_ITEMS_PER_FOLDER = 1200
+        private const val INCREMENTAL_UPSERT_BATCH = 8
+
+        private val VIDEO_EXTENSIONS = listOf(
+            ".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts", ".3gp", ".flv"
+        )
+        private val AUDIO_EXTENSIONS = listOf(
+            ".mp3", ".flac", ".wav", ".aac", ".ogg", ".m4a", ".opus", ".wma"
+        )
+
+        private val memoryThumbCache = object : LruCache<String, Bitmap>(64) {}
+
+        suspend fun loadThumbnailBitmap(path: String?): Bitmap? {
+            if (path.isNullOrBlank()) return null
+            memoryThumbCache.get(path)?.let { return it }
+            return withContext(Dispatchers.IO) {
+                try {
+                    val file = File(path)
+                    if (!file.exists()) return@withContext null
+                    val bmp = BitmapFactory.decodeFile(path) ?: return@withContext null
+                    memoryThumbCache.put(path, bmp)
+                    bmp
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+
+        /**
+         * Loads cached thumbnail or extracts embedded cover art for Now-Playing & Mini Player.
+         */
+        suspend fun loadArtworkForUri(
+            context: Context,
+            uri: Uri?,
+            cachedPath: String?
+        ): Bitmap? {
+            loadThumbnailBitmap(cachedPath)?.let { return it }
+            if (uri == null) return null
+            val scheme = uri.scheme?.lowercase(Locale.US)
+            if (scheme == "http" || scheme == "https" || scheme == "rtsp" || scheme == "rtmps") return null
+            val cacheKey = "art::${uri}"
+            memoryThumbCache.get(cacheKey)?.let { return it }
+            return withContext(Dispatchers.IO) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context.applicationContext, uri)
+                    val artBytes = retriever.embeddedPicture ?: return@withContext null
+                    if (artBytes.isEmpty()) return@withContext null
+                    val bmp = BitmapFactory.decodeByteArray(artBytes, 0, artBytes.size)
+                        ?: return@withContext null
+                    memoryThumbCache.put(cacheKey, bmp)
+                    bmp
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            }
+        }
+    }
+}
