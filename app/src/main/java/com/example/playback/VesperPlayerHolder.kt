@@ -8,12 +8,15 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.session.MediaSession
 import com.example.MainActivity
@@ -42,8 +45,8 @@ object VesperPlayerHolder {
         exoPlayer?.let { return it }
         val appContext = context.applicationContext
 
-        // Hardware-first decoders with automatic software fallback for 4K/8K, HEVC, AV1, VP9 & HDR,
-        // plus live PCM AudioDelayProcessor in the AudioSink pipeline.
+        // Hardware MediaCodec decoders prioritized first for smooth 60fps/4K playback & low power,
+        // with automatic software decoder fallback when hardware cannot decode a profile.
         val renderersFactory = object : DefaultRenderersFactory(appContext) {
             override fun buildAudioSink(
                 context: Context,
@@ -57,7 +60,7 @@ object VesperPlayerHolder {
                     .build()
             }
         }
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
 
         // Display-adaptive track selection: matches physical display viewport while permitting 4K/8K streams
@@ -70,19 +73,31 @@ object VesperPlayerHolder {
                 .build()
         }
 
-        // High-bitrate friendly buffering with 5s back-buffer for instant rewind & smooth 4K/8K scrubbing
+        // Tuned buffering for fast startup (1.0s), quick rebuffer recovery (2.0s), steady cache (15s-50s),
+        // and 5s keyframe back-buffer for instant rewind without re-fetching.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 /* minBufferMs = */ 15_000,
-                /* maxBufferMs = */ 60_000,
-                /* bufferForPlaybackMs = */ 1_200,
-                /* bufferForPlaybackAfterRebufferMs = */ 2_500
+                /* maxBufferMs = */ 50_000,
+                /* bufferForPlaybackMs = */ 1_000,
+                /* bufferForPlaybackAfterRebufferMs = */ 2_000
             )
             .setBackBuffer(/* backBufferDurationMs = */ 5_000, /* retainBackBufferFromKeyframe = */ true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
+        // Network DataSource configured with sensible connect/read timeouts and cross-protocol redirects
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setConnectTimeoutMs(12_000)
+            .setReadTimeoutMs(12_000)
+            .setAllowCrossProtocolRedirects(true)
+            .setUserAgent("VesperMediaPlayer/1.0 (Android)")
+        val dataSourceFactory = DefaultDataSource.Factory(appContext, httpDataSourceFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(appContext)
+            .setDataSourceFactory(dataSourceFactory)
+
         return ExoPlayer.Builder(appContext, renderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
             .setAudioAttributes(

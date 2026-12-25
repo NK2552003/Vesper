@@ -20,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.Button
@@ -60,7 +59,6 @@ fun FirstRunPermissionsSheet(
     notificationsGranted: Boolean,
     onRequestNotifications: () -> Unit,
     onAutoScanStorage: () -> Unit,
-    onChooseFolder: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = VesperTheme.colors
@@ -181,7 +179,7 @@ fun FirstRunPermissionsSheet(
 
             Spacer(modifier = Modifier.height(spacing.xs))
 
-            // Option 1: Full-width Auto Scan Storage (scans whole accessible storage without opening a folder picker)
+            // Full-width Auto Scan Storage (scans whole accessible storage automatically)
             Button(
                 onClick = onAutoScanStorage,
                 shape = RoundedCornerShape(999.dp),
@@ -203,33 +201,6 @@ fun FirstRunPermissionsSheet(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.action_auto_scan_storage),
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
-
-            // Option 2: Full-width Choose Folder (explicit SAF directory grant)
-            androidx.compose.material3.FilledTonalButton(
-                onClick = onChooseFolder,
-                shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = colors.panelElevated,
-                    contentColor = colors.textPrimary
-                ),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("onboarding_choose_folder_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.CreateNewFolder,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.action_choose_folder),
                     style = MaterialTheme.typography.labelLarge
                 )
             }

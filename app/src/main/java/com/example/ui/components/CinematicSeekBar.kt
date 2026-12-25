@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -24,6 +25,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -61,7 +64,8 @@ fun CinematicSeekBar(
     enabled: Boolean,
     onSeek: (Long) -> Unit,
     onScrubbingChanged: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isLiveStream: Boolean = false
 ) {
     val colors = VesperTheme.colors
     val safeDuration = durationMs.coerceAtLeast(1L)
@@ -70,22 +74,38 @@ fun CinematicSeekBar(
     var isDragging by remember { mutableStateOf(false) }
     var hoverFraction by remember { mutableFloatStateOf(0f) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
+    var pendingReleaseFraction by remember { mutableStateOf<Float?>(null) }
     val latestOnSeek by rememberUpdatedState(onSeek)
     val latestOnScrubbingChanged by rememberUpdatedState(onScrubbingChanged)
 
-    val playedFraction = if (durationMs > 0L) {
-        (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
+    val playedFraction = when {
+        isLiveStream -> 1f
+        durationMs > 0L -> (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+        else -> 0f
     }
-    val bufferedFraction = if (durationMs > 0L) {
-        (bufferedPositionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
+    val bufferedFraction = when {
+        isLiveStream -> 1f
+        durationMs > 0L -> (bufferedPositionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+        else -> 0f
     }
 
-    val activeFraction = if (isDragging) dragFraction else playedFraction
-    val isExpanded = enabled && (isHovered || isDragging)
+    // Clear post-release lock as soon as player position catches up or after 700ms safety timeout
+    LaunchedEffect(pendingReleaseFraction, playedFraction) {
+        val pending = pendingReleaseFraction ?: return@LaunchedEffect
+        if (abs(playedFraction - pending) <= 0.025f) {
+            pendingReleaseFraction = null
+        } else {
+            delay(700L)
+            pendingReleaseFraction = null
+        }
+    }
+
+    val activeFraction = when {
+        isDragging -> dragFraction
+        pendingReleaseFraction != null -> pendingReleaseFraction!!
+        else -> playedFraction
+    }
+    val isExpanded = enabled && !isLiveStream && (isHovered || isDragging)
 
     val trackHeight by animateDpAsState(
         targetValue = if (isExpanded) 8.dp else 4.dp,
@@ -139,17 +159,19 @@ fun CinematicSeekBar(
                     }
                 }
             }
-            .pointerInput(enabled, durationMs) {
-                if (!enabled || durationMs <= 0L) return@pointerInput
+            .pointerInput(enabled, isLiveStream, durationMs) {
+                if (!enabled || isLiveStream || durationMs <= 0L) return@pointerInput
                 detectTapGestures { offset ->
                     val fraction = (offset.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
+                    pendingReleaseFraction = fraction
                     latestOnSeek((fraction * durationMs).roundToLong())
                 }
             }
-            .pointerInput(enabled, durationMs) {
-                if (!enabled || durationMs <= 0L) return@pointerInput
+            .pointerInput(enabled, isLiveStream, durationMs) {
+                if (!enabled || isLiveStream || durationMs <= 0L) return@pointerInput
                 detectHorizontalDragGestures(
                     onDragStart = { startOffset ->
+                        pendingReleaseFraction = null
                         isDragging = true
                         latestOnScrubbingChanged(true)
                         dragFraction = (startOffset.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
@@ -159,12 +181,15 @@ fun CinematicSeekBar(
                         dragFraction = (change.position.x / barWidthPx.toFloat()).coerceIn(0f, 1f)
                     },
                     onDragEnd = {
-                        val targetMs = (dragFraction * durationMs).roundToLong()
+                        val targetFraction = dragFraction
+                        val targetMs = (targetFraction * durationMs).roundToLong()
+                        pendingReleaseFraction = targetFraction
                         isDragging = false
                         latestOnScrubbingChanged(false)
                         latestOnSeek(targetMs)
                     },
                     onDragCancel = {
+                        pendingReleaseFraction = null
                         isDragging = false
                         latestOnScrubbingChanged(false)
                     }
@@ -236,18 +261,20 @@ fun CinematicSeekBar(
                 )
             }
 
-            val thumbCenter = Offset(playedWidth, size.height / 2f)
-            val radiusPx = thumbRadius.toPx()
-            drawCircle(
-                color = colors.accent,
-                radius = radiusPx,
-                center = thumbCenter
-            )
-            drawCircle(
-                color = colors.onAccent,
-                radius = (radiusPx * 0.42f).coerceAtLeast(1.dp.toPx()),
-                center = thumbCenter
-            )
+            if (!isLiveStream && enabled) {
+                val thumbCenter = Offset(playedWidth, size.height / 2f)
+                val radiusPx = thumbRadius.toPx()
+                drawCircle(
+                    color = colors.accent,
+                    radius = radiusPx,
+                    center = thumbCenter
+                )
+                drawCircle(
+                    color = colors.onAccent,
+                    radius = (radiusPx * 0.42f).coerceAtLeast(1.dp.toPx()),
+                    center = thumbCenter
+                )
+            }
         }
     }
 }

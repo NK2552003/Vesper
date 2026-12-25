@@ -39,7 +39,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
@@ -82,7 +81,11 @@ import com.example.data.LibraryFolderEntity
 import com.example.data.LibraryFolderGroup
 import com.example.data.LibraryLogic
 import com.example.data.LibraryMediaEntity
+import com.example.data.LibraryQualityFilter
 import com.example.data.LibraryRepository
+import com.example.data.LibraryScanProgress
+import com.example.data.LibrarySortOrder
+import com.example.data.LibraryViewMode
 import com.example.data.RecentMediaEntity
 import com.example.playback.MediaKind
 import com.example.playback.formatTimecode
@@ -114,7 +117,6 @@ fun WelcomeScreen(
     isScanningLibrary: Boolean,
     themeMode: ThemeMode,
     onOpenFilesClick: () -> Unit,
-    onAddFolderClick: () -> Unit,
     onAutoScanStorageClick: () -> Unit = {},
     onRescanFoldersClick: () -> Unit,
     onOpenFolderClick: (String) -> Unit,
@@ -123,14 +125,76 @@ fun WelcomeScreen(
     onClearRecentsClick: () -> Unit,
     onCycleThemeClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selectedFolderUri: String? = null,
+    viewMode: LibraryViewMode = LibraryViewMode.GRID,
+    searchQuery: String = "",
+    qualityFilter: LibraryQualityFilter = LibraryQualityFilter.ALL,
+    sortOrder: LibrarySortOrder = LibrarySortOrder.NAME_ASC,
+    scanProgress: LibraryScanProgress? = null,
+    onSelectFolder: (String?) -> Unit = {},
+    onToggleViewMode: () -> Unit = {},
+    onSearchQueryChange: (String) -> Unit = {},
+    onQualityFilterChange: (LibraryQualityFilter) -> Unit = {},
+    onSortOrderChange: (LibrarySortOrder) -> Unit = {},
+    onPlayLibraryItem: (items: List<LibraryMediaEntity>, index: Int) -> Unit = { _, _ -> },
+    onAddToPlaylist: (LibraryMediaEntity) -> Unit = {},
+    onDeleteMediaItem: (LibraryMediaEntity, Boolean) -> Unit = { _, _ -> },
     thumbnailPathsByUri: Map<String, String> = emptyMap(),
     statusMessage: String? = null,
     onDismissStatus: () -> Unit = {},
     hasLeftSidebar: Boolean = false,
-    hasMiniPlayer: Boolean = false
+    hasMiniPlayer: Boolean = false,
+    isActivePage: Boolean = true
 ) {
     val spacing = VesperTheme.spacing
     val colors = VesperTheme.colors
+
+    val folderGroups = remember(folders, libraryMedia) {
+        LibraryLogic.buildFolderGroups(folders, libraryMedia)
+    }
+
+    val selectedFolderDisplayName = remember(folders, folderGroups, selectedFolderUri) {
+        if (selectedFolderUri == null) null
+        else {
+            folderGroups.firstOrNull { it.bucketKey == selectedFolderUri }?.displayName
+                ?: folders.firstOrNull { it.treeUriString == selectedFolderUri }?.displayName
+                ?: selectedFolderUri.removePrefix(LibraryLogic.SUBFOLDER_PREFIX)
+                    .substringAfterLast('/')
+                    .substringAfterLast(':')
+                    .takeIf { it.isNotBlank() }
+        }
+    }
+
+    if (selectedFolderUri != null && selectedFolderDisplayName != null) {
+        HomeFolderDetailView(
+            selectedFolderUri = selectedFolderUri,
+            folderDisplayName = selectedFolderDisplayName,
+            folders = folders,
+            mediaItems = libraryMedia,
+            viewMode = viewMode,
+            searchQuery = searchQuery,
+            qualityFilter = qualityFilter,
+            sortOrder = sortOrder,
+            isScanning = isScanningLibrary,
+            scanProgress = scanProgress,
+            statusMessage = statusMessage,
+            onBack = { onSelectFolder(null) },
+            onToggleViewMode = onToggleViewMode,
+            onSearchQueryChange = onSearchQueryChange,
+            onQualityFilterChange = onQualityFilterChange,
+            onSortOrderChange = onSortOrderChange,
+            onRescanClick = onRescanFoldersClick,
+            onPlayLibraryItem = onPlayLibraryItem,
+            onAddToPlaylist = onAddToPlaylist,
+            onDeleteMediaItem = onDeleteMediaItem,
+            onDismissStatus = onDismissStatus,
+            hasLeftSidebar = hasLeftSidebar,
+            hasMiniPlayer = hasMiniPlayer,
+            isActivePage = isActivePage,
+            modifier = modifier
+        )
+        return
+    }
 
     val themeIcon = when (themeMode) {
         ThemeMode.DARK -> Icons.Rounded.DarkMode
@@ -157,10 +221,6 @@ fun WelcomeScreen(
 
     val nonContinueRecentMedia = remember(recentMedia, continueWatchingUris) {
         recentMedia.filterNot { it.uriString in continueWatchingUris }
-    }
-
-    val folderGroups = remember(folders, libraryMedia) {
-        LibraryLogic.buildFolderGroups(folders, libraryMedia)
     }
 
     val homeScrollState = rememberScrollState()
@@ -284,7 +344,6 @@ fun WelcomeScreen(
                     isScanning = isScanningLibrary,
                     onOpenFolder = onOpenFolderClick,
                     onAutoScanStorageClick = onAutoScanStorageClick,
-                    onAddFolderClick = onAddFolderClick,
                     onRescanClick = onRescanFoldersClick,
                     emptyCardMinHeight = if (isSoleFoldersEmpty) emptyCardMinHeight else null,
                     modifier = Modifier.fillMaxWidth()
@@ -373,7 +432,6 @@ private fun HomeFoldersSection(
     isScanning: Boolean,
     onOpenFolder: (String) -> Unit,
     onAutoScanStorageClick: () -> Unit,
-    onAddFolderClick: () -> Unit,
     onRescanClick: () -> Unit,
     emptyCardMinHeight: androidx.compose.ui.unit.Dp? = null,
     modifier: Modifier = Modifier
@@ -419,17 +477,6 @@ private fun HomeFoldersSection(
                         tooltipText = stringResource(R.string.tooltip_rescan),
                         onClick = onRescanClick,
                         testTag = "home_rescan_folders_button"
-                    )
-                }
-
-                if (folderGroups.isNotEmpty()) {
-                    VesperIconButtonWithTooltip(
-                        icon = Icons.Rounded.CreateNewFolder,
-                        contentDescription = stringResource(R.string.cd_add_library_folder),
-                        tooltipText = stringResource(R.string.library_add_folder),
-                        tint = colors.accent,
-                        onClick = onAddFolderClick,
-                        testTag = "home_add_folder_button"
                     )
                 }
             }
@@ -487,62 +534,30 @@ private fun HomeFoldersSection(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
 
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(spacing.xs)
+                        // Single primary action: Auto Scan whole internal storage
+                        Button(
+                            onClick = onAutoScanStorageClick,
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accent,
+                                contentColor = colors.onAccent
+                            ),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                                .testTag("home_auto_scan_cta")
                         ) {
-                            // Option 1: Auto Scan whole accessible storage without opening folder picker
-                            Button(
-                                onClick = onAutoScanStorageClick,
-                                shape = RoundedCornerShape(999.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.accent,
-                                    contentColor = colors.onAccent
-                                ),
-                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 50.dp)
-                                    .testTag("home_auto_scan_cta")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Folder,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.action_auto_scan_storage),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-
-                            // Option 2: Explicitly Choose Folder via SAF
-                            androidx.compose.material3.FilledTonalButton(
-                                onClick = onAddFolderClick,
-                                shape = RoundedCornerShape(999.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = colors.panelElevated,
-                                    contentColor = colors.textPrimary
-                                ),
-                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 50.dp)
-                                    .testTag("home_add_folder_cta")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CreateNewFolder,
-                                    contentDescription = null,
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.action_choose_folder),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Folder,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.action_auto_scan_storage),
+                                style = MaterialTheme.typography.labelLarge
+                            )
                         }
                     }
                 }

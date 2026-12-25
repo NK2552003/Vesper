@@ -279,4 +279,76 @@ class LibraryFeatureTest {
         assertEquals(0, dao.observeFolders().first().size)
         assertEquals(0, dao.observeAllMedia().first().size)
     }
+
+    @Test
+    fun `isVoiceNoteOrSystemAudio excludes voice notes, call recordings, and system tones while keeping music and podcasts`() {
+        // Excluded voice notes & messaging audio
+        org.junit.Assert.assertTrue(
+            LibraryLogic.isVoiceNoteOrSystemAudio(
+                folderPath = "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Voice Notes/202651",
+                fileName = "PTT-20261224-WA0001.opus",
+                durationMs = 14_000L
+            )
+        )
+        org.junit.Assert.assertTrue(
+            LibraryLogic.isVoiceNoteOrSystemAudio(
+                folderPath = "Telegram/Telegram Audio",
+                fileName = "audio_2026.ogg",
+                durationMs = 22_000L
+            )
+        )
+        org.junit.Assert.assertTrue(
+            LibraryLogic.isVoiceNoteOrSystemAudio(
+                folderPath = "Recordings/Call Recordings",
+                fileName = "Call_20261224.m4a",
+                durationMs = 120_000L
+            )
+        )
+        org.junit.Assert.assertTrue(
+            LibraryLogic.isVoiceNoteOrSystemAudio(
+                folderPath = "Downloads",
+                fileName = "memo.amr",
+                durationMs = 45_000L
+            )
+        )
+        org.junit.Assert.assertTrue(
+            LibraryLogic.isVoiceNoteOrSystemAudio(
+                folderPath = "Ringtones",
+                fileName = "chime.mp3",
+                durationMs = 5_000L,
+                isRingtone = true
+            )
+        )
+        org.junit.Assert.assertTrue(
+            LibraryLogic.isVoiceNoteOrSystemAudio(
+                folderPath = "Voice Recorder",
+                fileName = "note.m4a",
+                durationMs = 90_000L,
+                isRecording = true
+            )
+        )
+
+        // Preserved user music, audiobooks, and podcasts
+        org.junit.Assert.assertFalse(
+            LibraryLogic.isVoiceNoteOrSystemAudio(
+                folderPath = "Music/Classical",
+                fileName = "Nocturne.flac",
+                durationMs = 240_000L
+            )
+        )
+        org.junit.Assert.assertFalse(
+            LibraryLogic.isVoiceNoteOrSystemAudio(
+                folderPath = "Music/Opus",
+                fileName = "Intro.opus",
+                durationMs = 18_000L
+            )
+        )
+        org.junit.Assert.assertFalse(
+            LibraryLogic.isVoiceNoteOrSystemAudio(
+                folderPath = "Podcasts/Tech",
+                fileName = "Episode_42.mp3",
+                durationMs = 3_600_000L
+            )
+        )
+    }
 }

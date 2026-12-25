@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -40,7 +41,6 @@ import com.example.ui.components.VesperGlassDock
 import com.example.ui.components.VesperGlassSidebar
 import com.example.ui.components.VesperMiniPlayerBar
 import com.example.ui.screens.AboutScreen
-import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.NowPlayingAudioScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.WelcomeScreen
@@ -115,7 +115,6 @@ class VesperUiCujTest {
                     isScanningLibrary = false,
                     themeMode = ThemeMode.DARK,
                     onOpenFilesClick = {},
-                    onAddFolderClick = {},
                     onRescanFoldersClick = {},
                     onOpenFolderClick = { openedFolderKey = it },
                     onOpenRecentClick = { openedRecentUri = it.uriString },
@@ -143,9 +142,8 @@ class VesperUiCujTest {
     }
 
     @Test
-    fun `WelcomeScreen empty folder prompt offers two distinct options (Auto Scan Storage and Choose Folder) plus close button`() {
+    fun `WelcomeScreen empty folder prompt offers ONLY Auto Scan Storage with no Choose Folder option or dismiss cross`() {
         var autoScanClicks = 0
-        var addFolderClicks = 0
 
         composeTestRule.setContent {
             VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
@@ -157,7 +155,6 @@ class VesperUiCujTest {
                     isScanningLibrary = false,
                     themeMode = ThemeMode.DARK,
                     onOpenFilesClick = {},
-                    onAddFolderClick = { addFolderClicks++ },
                     onAutoScanStorageClick = { autoScanClicks++ },
                     onRescanFoldersClick = {},
                     onOpenFolderClick = {},
@@ -172,12 +169,11 @@ class VesperUiCujTest {
 
         composeTestRule.onNodeWithTag("home_folders_empty_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_auto_scan_cta").performScrollTo().assertIsDisplayed().performClick()
-        composeTestRule.onNodeWithTag("home_add_folder_cta").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertEquals(1, autoScanClicks)
-        assertEquals(1, addFolderClicks)
 
-        // No dismiss cross icon cluttering the full-height empty state
+        // Second option ("Choose Folder") and dismiss cross must NOT exist
+        composeTestRule.onNodeWithTag("home_add_folder_cta").assertDoesNotExist()
         composeTestRule.onNodeWithTag("home_folders_dismiss_button").assertDoesNotExist()
     }
 
@@ -366,7 +362,7 @@ class VesperUiCujTest {
     }
 
     @Test
-    fun `VesperGlassDock switches all 4 tabs and fires contextual action orb`() {
+    fun `VesperGlassDock switches all 3 tabs (Home, Network, Settings) with no duplicate Library tab`() {
         var activeTab by mutableStateOf(VesperDockTab.HOME)
         var orbClicks = 0
 
@@ -381,10 +377,7 @@ class VesperUiCujTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("dock_tab_library").assertIsDisplayed().performClick()
-        composeTestRule.waitForIdle()
-        assertEquals(VesperDockTab.LIBRARY, activeTab)
-        composeTestRule.onNodeWithTag("dock_action_orb").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dock_tab_library").assertDoesNotExist()
 
         composeTestRule.onNodeWithTag("dock_tab_network").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
@@ -422,22 +415,29 @@ class VesperUiCujTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("vesper_glass_sidebar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dock_tab_library").assertDoesNotExist()
         composeTestRule.onNodeWithTag("dock_tab_network").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertEquals(VesperDockTab.NETWORK, activeTab)
     }
 
     @Test
-    fun `LibraryScreen supports Videos-Audio-Folders tabs, Grid-List toggle, filter chips, and context menu`() {
-        var addFolderClicked = false
+    fun `WelcomeScreen inline folder drill-down supports Grid-List toggle, Search reveal, Sort, Context Menu, and Back`() {
         var addedToPlaylistTitle: String? = null
         var query by mutableStateOf("")
-        var activeTab by mutableStateOf(com.example.data.LibraryTab.VIDEOS)
         var viewMode by mutableStateOf(com.example.data.LibraryViewMode.GRID)
         var selectedFolder by mutableStateOf<String?>(null)
         var qualityFilter by mutableStateOf(com.example.data.LibraryQualityFilter.ALL)
         var sort by mutableStateOf(LibrarySortOrder.NAME_ASC)
-        var folders by mutableStateOf<List<LibraryFolderEntity>>(emptyList())
+        val folders = listOf(
+            LibraryFolderEntity(
+                treeUriString = "content://tree/movies",
+                displayName = "Movies",
+                addedAtMs = 1000L,
+                lastScannedAtMs = 1000L,
+                itemCount = 2
+            )
+        )
         val sampleItems = listOf(
             LibraryMediaEntity(
                 uriString = "content://media/1",
@@ -463,23 +463,27 @@ class VesperUiCujTest {
 
         composeTestRule.setContent {
             VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
-                LibraryScreen(
+                WelcomeScreen(
+                    isDragHovering = false,
+                    recentMedia = emptyList(),
                     folders = folders,
-                    mediaItems = if (folders.isEmpty()) emptyList() else sampleItems,
-                    activeTab = activeTab,
-                    viewMode = viewMode,
+                    libraryMedia = sampleItems,
+                    isScanningLibrary = false,
+                    themeMode = ThemeMode.DARK,
+                    onOpenFilesClick = {},
+                    onAutoScanStorageClick = {},
+                    onRescanFoldersClick = {},
+                    onOpenFolderClick = { selectedFolder = it },
+                    onOpenRecentClick = {},
+                    onRemoveRecentClick = {},
+                    onClearRecentsClick = {},
+                    onCycleThemeClick = {},
                     selectedFolderUri = selectedFolder,
+                    viewMode = viewMode,
                     searchQuery = query,
                     qualityFilter = qualityFilter,
                     sortOrder = sort,
-                    isScanning = false,
-                    scanProgress = null,
-                    errorMessage = null,
-                    statusMessage = null,
-                    onTabChange = {
-                        activeTab = it
-                        selectedFolder = null
-                    },
+                    onSelectFolder = { selectedFolder = it },
                     onToggleViewMode = {
                         viewMode = if (viewMode == com.example.data.LibraryViewMode.GRID) {
                             com.example.data.LibraryViewMode.LIST
@@ -487,71 +491,58 @@ class VesperUiCujTest {
                             com.example.data.LibraryViewMode.GRID
                         }
                     },
-                    onSelectFolder = { selectedFolder = it },
                     onSearchQueryChange = { query = it },
                     onQualityFilterChange = { qualityFilter = it },
                     onSortOrderChange = { sort = it },
-                    onAddFolderClick = {
-                        addFolderClicked = true
-                        folders = listOf(
-                            LibraryFolderEntity(
-                                treeUriString = "content://tree/movies",
-                                displayName = "Movies",
-                                addedAtMs = 1000L,
-                                lastScannedAtMs = 1000L,
-                                itemCount = 2
-                            )
-                        )
-                    },
-                    onRemoveFolderClick = {},
-                    onRescanClick = {},
                     onPlayLibraryItem = { _, _ -> },
                     onAddToPlaylist = { addedToPlaylistTitle = it.title },
-                    onDeleteMediaItem = { _, _ -> },
-                    onDismissStatus = {}
+                    onDeleteMediaItem = { _, _ -> }
                 )
             }
         }
         composeTestRule.waitForIdle()
 
-        // Empty state CTA adds folder and reveals Videos grid
-        composeTestRule.onNodeWithTag("library_add_folder_cta").performScrollTo().assertIsDisplayed().performClick()
+        // Tap folder card on Home -> opens inline HomeFolderDetailView
+        composeTestRule.onNodeWithTag("home_folder_card").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
-        assertTrue(addFolderClicked)
-        composeTestRule.onNodeWithTag("library_media_grid").assertIsDisplayed()
+        assertEquals("content://tree/movies", selectedFolder)
+        composeTestRule.onNodeWithTag("home_folder_detail_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("folder_media_grid").assertIsDisplayed()
+
+        // Search bar hidden until toggled
+        composeTestRule.onNodeWithTag("folder_search_input").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("folder_search_toggle_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("folder_search_input").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("folder_clear_search_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("folder_search_input").assertDoesNotExist()
 
         // Toggle Grid -> List view
-        composeTestRule.onNodeWithTag("library_view_toggle_button").performClick()
+        composeTestRule.onNodeWithTag("folder_view_toggle_button").performClick()
         composeTestRule.waitForIdle()
         assertEquals(com.example.data.LibraryViewMode.LIST, viewMode)
-        composeTestRule.onNodeWithTag("library_media_list").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("folder_media_list").assertIsDisplayed()
 
-        // Open context menu via item options button and tap Add to playlist
-        composeTestRule.onNodeWithTag("library_item_more_button").performClick()
+        // Open item context menu and tap Add to playlist
+        composeTestRule.onAllNodesWithTag("folder_item_more_button")[0].performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("library_context_add_playlist").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertEquals("Alpine 8K Demo", addedToPlaylistTitle)
 
-        // Switch to Audio tab, then Folders tab
-        composeTestRule.onNodeWithTag("library_tab_audio").performClick()
-        composeTestRule.waitForIdle()
-        assertEquals(com.example.data.LibraryTab.AUDIO, activeTab)
-
-        composeTestRule.onNodeWithTag("library_tab_folders").performClick()
-        composeTestRule.waitForIdle()
-        assertEquals(com.example.data.LibraryTab.FOLDERS, activeTab)
-        composeTestRule.onNodeWithTag("library_folders_button").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("library_folder_card").assertIsDisplayed().performClick()
-        composeTestRule.waitForIdle()
-        assertEquals("content://tree/movies", selectedFolder)
-
         // Open sort sheet and choose duration
-        composeTestRule.onNodeWithTag("library_sort_button").performClick()
+        composeTestRule.onNodeWithTag("folder_sort_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("library_sort_duration_desc").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertEquals(LibrarySortOrder.DURATION_DESC, sort)
+
+        // Back arrow returns cleanly to Home folder grid
+        composeTestRule.onNodeWithTag("folder_detail_back_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(null, selectedFolder)
+        composeTestRule.onNodeWithTag("home_folders_section").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -656,10 +647,9 @@ class VesperUiCujTest {
     }
 
     @Test
-    fun `FirstRunPermissionsSheet exposes two options (Auto Scan Storage and Choose Folder), notifications, and dismiss`() {
+    fun `FirstRunPermissionsSheet exposes Auto Scan Storage only (no Choose Folder), notifications, and dismiss`() {
         var notificationsRequested = 0
         var autoScanClicks = 0
-        var chooseFolderClicks = 0
         var dismissClicks = 0
         var notificationsGranted by mutableStateOf(false)
 
@@ -673,7 +663,6 @@ class VesperUiCujTest {
                         notificationsGranted = true
                     },
                     onAutoScanStorage = { autoScanClicks++ },
-                    onChooseFolder = { chooseFolderClicks++ },
                     onDismiss = { dismissClicks++ }
                 )
             }
@@ -687,12 +676,11 @@ class VesperUiCujTest {
         composeTestRule.onNodeWithTag("onboarding_notifications_granted").performScrollTo().assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("onboarding_auto_scan_button").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("onboarding_choose_folder_button").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("onboarding_choose_folder_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("onboarding_skip_button").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
         assertEquals(1, autoScanClicks)
-        assertEquals(1, chooseFolderClicks)
         assertEquals(1, dismissClicks)
     }
 
@@ -1056,59 +1044,69 @@ class VesperUiCujTest {
     }
 
     @Test
-    fun `LibraryScreen floating header shows Refresh on right and reveals Search bar only after clicking Search icon`() {
-        var autoScanClicks = 0
-        var searchQuery by mutableStateOf("")
+    fun `PlayerControlsOverlay renders LIVE badge for live streams and unknown duration placeholder for indeterminate media`() {
+        var snapshot by mutableStateOf(
+            PlaybackSnapshot(
+                title = "Live Broadcast",
+                mediaKind = MediaKind.VIDEO,
+                status = PlaybackStatus.READY,
+                isPlaying = true,
+                isNetworkStream = true,
+                isLiveStream = true,
+                isSeekable = false,
+                positionMs = 15_000L,
+                durationMs = 0L
+            )
+        )
 
         composeTestRule.setContent {
             VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
-                com.example.ui.screens.LibraryScreen(
-                    folders = emptyList(),
-                    mediaItems = emptyList(),
-                    activeTab = com.example.data.LibraryTab.VIDEOS,
-                    viewMode = com.example.data.LibraryViewMode.GRID,
-                    selectedFolderUri = null,
-                    searchQuery = searchQuery,
-                    qualityFilter = com.example.data.LibraryQualityFilter.ALL,
-                    sortOrder = com.example.data.LibrarySortOrder.NAME_ASC,
-                    isScanning = false,
-                    scanProgress = null,
-                    errorMessage = null,
-                    statusMessage = null,
-                    onTabChange = {},
-                    onToggleViewMode = {},
-                    onSelectFolder = {},
-                    onSearchQueryChange = { searchQuery = it },
-                    onQualityFilterChange = {},
-                    onSortOrderChange = {},
-                    onAddFolderClick = {},
-                    onAutoScanStorageClick = { autoScanClicks++ },
-                    onRemoveFolderClick = {},
-                    onRescanClick = {},
-                    onPlayLibraryItem = { _, _ -> },
-                    onAddToPlaylist = {},
-                    onDeleteMediaItem = { _, _ -> },
-                    onDismissStatus = {}
+                PlayerControlsOverlay(
+                    visible = true,
+                    playback = snapshot,
+                    skipSeconds = 10,
+                    isFullscreen = false,
+                    isPlaylistVisible = false,
+                    isQuickSettingsVisible = false,
+                    isPipSupported = true,
+                    showRemainingTime = false,
+                    onPlayPause = {},
+                    onPreviousTrack = {},
+                    onNextTrack = {},
+                    onSeek = {},
+                    onScrubbingChanged = {},
+                    onSkipBack = {},
+                    onSkipForward = {},
+                    onVolumeChange = {},
+                    onToggleMute = {},
+                    onToggleFullscreen = {},
+                    onToggleOrientation = {},
+                    onToggleRemainingTime = {},
+                    onEnterPip = {},
+                    onLockScreen = {},
+                    onCloseMedia = {},
+                    onTogglePlaylist = {},
+                    onOpenQuickSettings = {},
+                    onOpenSubtitles = {},
+                    onOpenAudioTracks = {},
+                    onOpenSpeed = {},
+                    onOpenAspectRatio = {},
+                    onHoverControlsChanged = {}
                 )
             }
         }
         composeTestRule.waitForIdle()
 
-        // Floating header & Refresh button always visible on right; search input hidden by default
-        composeTestRule.onNodeWithTag("library_floating_header").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("library_rescan_button").assertIsDisplayed().performClick()
-        composeTestRule.onNodeWithTag("library_search_input").assertDoesNotExist()
-        composeTestRule.waitForIdle()
-        assertEquals(1, autoScanClicks)
+        // Live stream shows LIVE badge and hides duration toggle
+        composeTestRule.onNodeWithTag("live_stream_badge").assertIsDisplayed()
+        composeTestRule.onNodeWithText("LIVE").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("total_duration_label").assertDoesNotExist()
 
-        // Tap Search icon -> animated reveal shows search input
-        composeTestRule.onNodeWithTag("library_search_toggle_button").assertIsDisplayed().performClick()
+        // Switch to VOD stream with unknown duration -> shows --:-- placeholder
+        snapshot = snapshot.copy(isLiveStream = false, durationMs = 0L, positionMs = 42_000L)
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("library_search_input").assertIsDisplayed()
-
-        // Tap Close icon on empty search -> smoothly collapses back to icon-only header
-        composeTestRule.onNodeWithTag("library_clear_search_button").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("library_search_input").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("live_stream_badge").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("total_duration_label").assertIsDisplayed()
+        composeTestRule.onNodeWithText("--:--").assertIsDisplayed()
     }
 }

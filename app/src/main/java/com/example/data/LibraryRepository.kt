@@ -4,12 +4,15 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
@@ -17,7 +20,9 @@ import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
 import com.example.playback.MediaKind
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -117,6 +122,38 @@ class LibraryRepository(
     }
 
     /**
+     * Emits whenever MediaStore reports newly added, updated, or deleted videos/audio on device storage
+     * so new media entries appear automatically without manual rescanning.
+     */
+    fun observeDeviceMediaChanges(): Flow<Unit> = callbackFlow {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                trySend(Unit)
+            }
+
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                trySend(Unit)
+            }
+        }
+        val resolver = appContext.contentResolver
+        runCatching {
+            resolver.registerContentObserver(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                true,
+                observer
+            )
+            resolver.registerContentObserver(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                true,
+                observer
+            )
+        }
+        awaitClose {
+            runCatching { resolver.unregisterContentObserver(observer) }
+        }
+    }
+
+    /**
      * Automatically scans all OS-accessible device storage (MediaStore + readable storage roots
      * + any already-granted SAF folders) WITHOUT opening a folder picker dialog, organizing every
      * discovered video and audio item into its real folder bucket.
@@ -205,6 +242,13 @@ class LibraryRepository(
                     if (kind == MediaKind.VIDEO) {
                         add(MediaStore.MediaColumns.WIDTH)
                         add(MediaStore.MediaColumns.HEIGHT)
+                    } else {
+                        add(MediaStore.Audio.AudioColumns.IS_RINGTONE)
+                        add(MediaStore.Audio.AudioColumns.IS_ALARM)
+                        add(MediaStore.Audio.AudioColumns.IS_NOTIFICATION)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            add(MediaStore.Audio.AudioColumns.IS_RECORDING)
+                        }
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         add(MediaStore.MediaColumns.RELATIVE_PATH)
@@ -215,10 +259,23 @@ class LibraryRepository(
                     }
                 }.toTypedArray()
 
+                val selection = if (kind == MediaKind.AUDIO) {
+                    buildString {
+                        append("${MediaStore.Audio.AudioColumns.IS_RINGTONE} = 0")
+                        append(" AND ${MediaStore.Audio.AudioColumns.IS_ALARM} = 0")
+                        append(" AND ${MediaStore.Audio.AudioColumns.IS_NOTIFICATION} = 0")
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            append(" AND ${MediaStore.Audio.AudioColumns.IS_RECORDING} = 0")
+                        }
+                    }
+                } else {
+                    null
+                }
+
                 appContext.contentResolver.query(
                     contentUri,
                     projection,
-                    null,
+                    selection,
                     null,
                     "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
                 )?.use { cursor ->
@@ -229,6 +286,12 @@ class LibraryRepository(
                     val durIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DURATION)
                     val wIdx = cursor.getColumnIndex(MediaStore.MediaColumns.WIDTH)
                     val hIdx = cursor.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
+                    val ringtoneIdx = if (kind == MediaKind.AUDIO) cursor.getColumnIndex(MediaStore.Audio.AudioColumns.IS_RINGTONE) else -1
+                    val alarmIdx = if (kind == MediaKind.AUDIO) cursor.getColumnIndex(MediaStore.Audio.AudioColumns.IS_ALARM) else -1
+                    val notifIdx = if (kind == MediaKind.AUDIO) cursor.getColumnIndex(MediaStore.Audio.AudioColumns.IS_NOTIFICATION) else -1
+                    val recordingIdx = if (kind == MediaKind.AUDIO && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        cursor.getColumnIndex(MediaStore.Audio.AudioColumns.IS_RECORDING)
+                    } else -1
                     val relIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
                     } else -1
@@ -262,6 +325,27 @@ class LibraryRepository(
                         val normalizedFolder = normalizeFolderPath(
                             relPath?.takeIf { it.isNotBlank() } ?: legacyParent ?: bucketName
                         )
+
+                        // Exclude messaging voice notes, call recordings, and system audio (ringtones/alarms/notifications)
+                        if (kind == MediaKind.AUDIO) {
+                            val isRingtone = ringtoneIdx >= 0 && cursor.getInt(ringtoneIdx) != 0
+                            val isAlarm = alarmIdx >= 0 && cursor.getInt(alarmIdx) != 0
+                            val isNotification = notifIdx >= 0 && cursor.getInt(notifIdx) != 0
+                            val isRecording = recordingIdx >= 0 && cursor.getInt(recordingIdx) != 0
+                            if (LibraryLogic.isVoiceNoteOrSystemAudio(
+                                    folderPath = normalizedFolder,
+                                    fileName = title,
+                                    durationMs = dur,
+                                    isRingtone = isRingtone,
+                                    isAlarm = isAlarm,
+                                    isNotification = isNotification,
+                                    isRecording = isRecording
+                                )
+                            ) {
+                                continue
+                            }
+                        }
+
                         val folderDisplay = normalizedFolder.substringAfterLast('/').ifBlank { "Internal Storage" }
                         val bucketKey = "$STORAGE_BUCKET_PREFIX$normalizedFolder"
                         val fingerprint = entryFingerprint(normalizedFolder, title, size)
@@ -348,6 +432,13 @@ class LibraryRepository(
                         if (fileSize == 0L) continue
                         val parent = child.parentFile
                         val normalizedFolder = normalizeFolderPath(parent?.absolutePath)
+                        if (kind == MediaKind.AUDIO && LibraryLogic.isVoiceNoteOrSystemAudio(
+                                folderPath = normalizedFolder,
+                                fileName = name
+                            )
+                        ) {
+                            continue
+                        }
                         val fingerprint = entryFingerprint(normalizedFolder, name, fileSize)
                         if (!seenFingerprints.add(fingerprint)) continue
 
@@ -531,7 +622,7 @@ class LibraryRepository(
         val existingMap = dao.getMediaForFolder(treeKey).associateBy { it.uriString }
         val discovered = mutableListOf<DocumentFile>()
 
-        fun traverse(dir: DocumentFile, depth: Int) {
+        fun traverse(dir: DocumentFile, dirPath: String, depth: Int) {
             if (depth > MAX_SCAN_DEPTH || discovered.size >= MAX_ITEMS_PER_FOLDER) return
             val children = try {
                 dir.listFiles()
@@ -540,15 +631,27 @@ class LibraryRepository(
             }
             for (child in children) {
                 if (discovered.size >= MAX_ITEMS_PER_FOLDER) break
+                val childName = child.name.orEmpty()
                 if (child.isDirectory) {
-                    traverse(child, depth + 1)
-                } else if (child.isFile && classifyDocumentFile(child) != MediaKind.UNKNOWN) {
-                    discovered.add(child)
+                    val nextPath = if (dirPath.isEmpty()) childName else "$dirPath/$childName"
+                    traverse(child, nextPath, depth + 1)
+                } else if (child.isFile) {
+                    val kind = classifyDocumentFile(child)
+                    if (kind != MediaKind.UNKNOWN) {
+                        if (kind == MediaKind.AUDIO && LibraryLogic.isVoiceNoteOrSystemAudio(
+                                folderPath = dirPath,
+                                fileName = childName
+                            )
+                        ) {
+                            continue
+                        }
+                        discovered.add(child)
+                    }
                 }
             }
         }
 
-        traverse(root, 0)
+        traverse(root, displayName, 0)
 
         val total = discovered.size
         onProgress(LibraryScanProgress(scannedCount = 0, totalCount = total, currentFileName = displayName))

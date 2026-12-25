@@ -53,11 +53,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.LibraryRepository
+import com.example.playback.PlaybackProgress
 import com.example.playback.PlaybackSnapshot
 import com.example.playback.formatTimecode
 import com.example.ui.theme.VesperTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Screen 9 — Floating Liquid Glass Mini Player Bar:
@@ -75,6 +79,7 @@ fun VesperMiniPlayerBar(
     onNextTrack: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    progressFlow: StateFlow<PlaybackProgress>? = null,
     backdropState: VesperBackdropState? = null
 ) {
     val colors = VesperTheme.colors
@@ -83,6 +88,10 @@ fun VesperMiniPlayerBar(
     val shape = RoundedCornerShape(spacing.cardRadius + spacing.xxs)
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+
+    val effectiveProgressFlow = progressFlow ?: remember(playback.positionMs, playback.bufferedPositionMs, playback.durationMs) {
+        MutableStateFlow(PlaybackProgress(playback.positionMs, playback.bufferedPositionMs, playback.durationMs))
+    }
 
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed) 0.985f else 1f,
@@ -105,24 +114,11 @@ fun VesperMiniPlayerBar(
         )
     }
 
-    val progress = remember(playback.positionMs, playback.durationMs) {
-        if (playback.durationMs > 0L) {
-            (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-    }
-
     val expandDescription = stringResource(R.string.cd_expand_mini_player)
     val statusLabel = if (playback.isPlaying) {
         stringResource(R.string.mini_player_playing)
     } else {
         stringResource(R.string.mini_player_paused)
-    }
-    val subtitleText = if (playback.durationMs > 0L) {
-        "${formatTimecode(playback.positionMs)} / ${formatTimecode(playback.durationMs)}"
-    } else {
-        statusLabel
     }
 
     Box(
@@ -150,15 +146,10 @@ fun VesperMiniPlayerBar(
         )
 
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Subtle live playback progress hairline along top edge
-            LinearProgressIndicator(
-                progress = { progress },
-                color = colors.accent,
-                trackColor = colors.panelElevated.copy(alpha = 0.45f),
-                drawStopIndicator = {},
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp)
+            // Isolated live playback progress hairline (only this hairline redraws on 250ms ticks)
+            MiniPlayerProgressHairline(
+                progressFlow = effectiveProgressFlow,
+                isLiveStream = playback.isLiveStream
             )
 
             Row(
@@ -223,12 +214,10 @@ fun VesperMiniPlayerBar(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("mini_player_title")
                         )
-                        Text(
-                            text = subtitleText,
-                            style = VesperTheme.timecodeStyle,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        MiniPlayerTimeSubtitle(
+                            progressFlow = effectiveProgressFlow,
+                            isLiveStream = playback.isLiveStream,
+                            statusLabel = statusLabel
                         )
                     }
                 }
@@ -275,4 +264,49 @@ fun VesperMiniPlayerBar(
             }
         }
     }
+}
+
+@Composable
+private fun MiniPlayerProgressHairline(
+    progressFlow: StateFlow<PlaybackProgress>,
+    isLiveStream: Boolean
+) {
+    val colors = VesperTheme.colors
+    val progressState by progressFlow.collectAsStateWithLifecycle()
+    val progress = when {
+        isLiveStream -> 1f
+        progressState.durationMs > 0L -> (progressState.positionMs.toFloat() / progressState.durationMs.toFloat()).coerceIn(0f, 1f)
+        else -> 0f
+    }
+    LinearProgressIndicator(
+        progress = { progress },
+        color = colors.accent,
+        trackColor = colors.panelElevated.copy(alpha = 0.45f),
+        drawStopIndicator = {},
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+    )
+}
+
+@Composable
+private fun MiniPlayerTimeSubtitle(
+    progressFlow: StateFlow<PlaybackProgress>,
+    isLiveStream: Boolean,
+    statusLabel: String
+) {
+    val colors = VesperTheme.colors
+    val progressState by progressFlow.collectAsStateWithLifecycle()
+    val subtitleText = when {
+        isLiveStream -> stringResource(R.string.live_badge)
+        progressState.durationMs > 0L -> "${formatTimecode(progressState.positionMs)} / ${formatTimecode(progressState.durationMs)}"
+        else -> statusLabel
+    }
+    Text(
+        text = subtitleText,
+        style = VesperTheme.timecodeStyle,
+        color = colors.textSecondary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
 }

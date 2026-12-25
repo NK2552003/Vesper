@@ -56,6 +56,121 @@ object LibraryLogic {
     private const val LONG_AUDIO_THRESHOLD_MS = 5L * 60L * 1000L  // 5 minutes
     const val SUBFOLDER_PREFIX = "sub::"
 
+    private val EXCLUDED_AUDIO_FOLDER_TOKENS = listOf(
+        "whatsapp voice notes",
+        "whatsapp audio",
+        "telegram audio",
+        "telegram voice",
+        "voice notes",
+        "voicenotes",
+        "voice_notes",
+        "voice recorder",
+        "voicerecorder",
+        "voice_recorder",
+        "sound_recorder",
+        "soundrecorder",
+        "call recordings",
+        "call recording",
+        "callrecording",
+        "call_recordings",
+        "call_rec",
+        "callrec",
+        "recordings",
+        "record",
+        "ringtones",
+        "notifications",
+        "alarms",
+        "dictaphone",
+        "audio_notes",
+        "audionotes",
+        "voicemail",
+        "whatsapp/media/whatsapp voice notes",
+        "whatsapp/media/whatsapp audio"
+    )
+
+    private val VOICE_NOTE_EXTENSIONS = listOf(
+        ".amr", ".3gpp", ".awb", ".qcp", ".spx"
+    )
+
+    private val VOICE_NOTE_FILENAME_PREFIXES = listOf(
+        "ptt-",
+        "aud-20",
+        "voice_",
+        "voice-",
+        "voice ",
+        "vn_",
+        "vn-",
+        "recording_",
+        "recording-",
+        "recording ",
+        "rec_",
+        "call_",
+        "call-",
+        "call ",
+        "memo_",
+        "memo-"
+    )
+
+    /**
+     * Returns true when an audio file is a messaging voice note, call recording,
+     * voice recorder clip, or Android system tone (ringtone/alarm/notification)
+     * that should NOT clutter the user's media library.
+     */
+    fun isVoiceNoteOrSystemAudio(
+        folderPath: String?,
+        fileName: String,
+        durationMs: Long = 0L,
+        isRingtone: Boolean = false,
+        isAlarm: Boolean = false,
+        isNotification: Boolean = false,
+        isRecording: Boolean = false
+    ): Boolean {
+        if (isRingtone || isAlarm || isNotification || isRecording) return true
+
+        val lowerName = fileName.trim().lowercase(Locale.US)
+        if (VOICE_NOTE_EXTENSIONS.any { lowerName.endsWith(it) }) return true
+        if (VOICE_NOTE_FILENAME_PREFIXES.any { lowerName.startsWith(it) }) return true
+        if (lowerName.contains("wa0") && (lowerName.endsWith(".opus") || lowerName.endsWith(".ogg") || lowerName.endsWith(".m4a"))) {
+            return true
+        }
+
+        val normalizedPath = folderPath
+            ?.replace('\\', '/')
+            ?.trim('/')
+            ?.lowercase(Locale.US)
+            .orEmpty()
+
+        if (normalizedPath.isNotEmpty()) {
+            val segments = normalizedPath.split('/').filter { it.isNotBlank() }
+            if (segments.any { seg ->
+                    seg in setOf(
+                        "ringtones", "notifications", "alarms", "recordings", "record",
+                        "call", "calls", "callrecording", "callrecordings", "call_rec",
+                        "voicenotes", "voice_notes", "voicerecorder", "voice_recorder",
+                        "sound_recorder", "soundrecorder", "voicemail", "dictaphone"
+                    )
+                }
+            ) {
+                return true
+            }
+            if (EXCLUDED_AUDIO_FOLDER_TOKENS.any { token -> normalizedPath.contains(token) }) {
+                return true
+            }
+        }
+
+        // Short .opus / .ogg clips (< 30s) outside dedicated Music/Podcasts folders are typically voice notes or UI sounds
+        if ((lowerName.endsWith(".opus") || lowerName.endsWith(".ogg")) &&
+            durationMs in 1L..29_999L &&
+            !normalizedPath.contains("music") &&
+            !normalizedPath.contains("podcast") &&
+            !normalizedPath.contains("audiobook")
+        ) {
+            return true
+        }
+
+        return false
+    }
+
     /**
      * Resolves a media item's folder bucket key and display name.
      * When a user grants a parent directory containing nested subfolders via SAF,

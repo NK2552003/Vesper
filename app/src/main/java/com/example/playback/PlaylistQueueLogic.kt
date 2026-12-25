@@ -129,12 +129,58 @@ object PlaylistQueueLogic {
         return savedPositionMs.coerceAtLeast(0L)
     }
 
+    const val SKIP_ACCUMULATION_WINDOW_MS: Long = 850L
+    const val SEEK_LOCK_WINDOW_MS: Long = 1_200L
+
     fun clampSeekPositionMs(targetMs: Long, durationMs: Long): Long {
         return if (durationMs > 0L) {
             targetMs.coerceIn(0L, durationMs)
         } else {
             max(0L, targetMs)
         }
+    }
+
+    /**
+     * Computes the target position for consecutive double-tap / skip button presses.
+     * When a pending seek target is still active within [SKIP_ACCUMULATION_WINDOW_MS],
+     * new deltas accumulate onto the pending target rather than reading a stale player position.
+     */
+    fun accumulateSkipPosition(
+        currentPlayerPositionMs: Long,
+        pendingSeekTargetMs: Long?,
+        pendingSeekExpiresAtMs: Long,
+        nowMs: Long,
+        deltaMs: Long,
+        durationMs: Long
+    ): Long {
+        val base = if (pendingSeekTargetMs != null && nowMs <= pendingSeekExpiresAtMs) {
+            pendingSeekTargetMs
+        } else {
+            currentPlayerPositionMs.coerceAtLeast(0L)
+        }
+        return clampSeekPositionMs(base + deltaMs, durationMs)
+    }
+
+    /**
+     * Suppresses post-seek progress bar snap-back while ExoPlayer is asynchronously seeking
+     * to a keyframe. Returns [pendingSeekTargetMs] until either the lock window expires or
+     * ExoPlayer's reported position arrives within [toleranceMs] of the target.
+     */
+    fun resolveEffectivePositionMs(
+        playerPositionMs: Long,
+        pendingSeekTargetMs: Long?,
+        pendingSeekExpiresAtMs: Long,
+        nowMs: Long,
+        toleranceMs: Long = 900L
+    ): Long {
+        val safePos = playerPositionMs.coerceAtLeast(0L)
+        val target = pendingSeekTargetMs ?: return safePos
+        if (nowMs > pendingSeekExpiresAtMs) return safePos
+        return if (kotlin.math.abs(safePos - target) <= toleranceMs) safePos else target
+    }
+
+    fun isExpiredHttpStatusCode(responseCode: Int): Boolean {
+        return responseCode == 401 || responseCode == 403 || responseCode == 404 || responseCode == 410
     }
 
     fun clampSpeed(speed: Float): Float = speed.coerceIn(MIN_SPEED, MAX_SPEED)

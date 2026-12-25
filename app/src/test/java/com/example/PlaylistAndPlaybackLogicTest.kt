@@ -173,5 +173,113 @@ class PlaylistAndPlaybackLogicTest {
 
         val errored = snap.copy(status = PlaybackStatus.ERROR)
         assertFalse(errored.canSeek)
+
+        val live = snap.copy(isLiveStream = true, isSeekable = false, durationMs = 0L)
+        assertFalse(live.canSeek)
+    }
+
+    @Test
+    fun `accumulateSkipPosition chains rapid double-tap skips and clamps bounds`() {
+        val duration = 120_000L
+        // First tap at 30s -> 40s
+        val first = PlaylistQueueLogic.accumulateSkipPosition(
+            currentPlayerPositionMs = 30_000L,
+            pendingSeekTargetMs = null,
+            pendingSeekExpiresAtMs = 0L,
+            nowMs = 1_000L,
+            deltaMs = 10_000L,
+            durationMs = duration
+        )
+        assertEquals(40_000L, first)
+
+        // Rapid second tap before player seeks -> accumulates from 40s to 50s
+        val second = PlaylistQueueLogic.accumulateSkipPosition(
+            currentPlayerPositionMs = 30_000L,
+            pendingSeekTargetMs = first,
+            pendingSeekExpiresAtMs = 2_400L,
+            nowMs = 1_300L,
+            deltaMs = 10_000L,
+            durationMs = duration
+        )
+        assertEquals(50_000L, second)
+
+        // Rapid third tap -> accumulates to 60s
+        val third = PlaylistQueueLogic.accumulateSkipPosition(
+            currentPlayerPositionMs = 30_000L,
+            pendingSeekTargetMs = second,
+            pendingSeekExpiresAtMs = 2_700L,
+            nowMs = 1_600L,
+            deltaMs = 10_000L,
+            durationMs = duration
+        )
+        assertEquals(60_000L, third)
+
+        // Clamps to duration and 0
+        val clampedHigh = PlaylistQueueLogic.accumulateSkipPosition(
+            currentPlayerPositionMs = 115_000L,
+            pendingSeekTargetMs = null,
+            pendingSeekExpiresAtMs = 0L,
+            nowMs = 5_000L,
+            deltaMs = 30_000L,
+            durationMs = duration
+        )
+        assertEquals(duration, clampedHigh)
+
+        val clampedLow = PlaylistQueueLogic.accumulateSkipPosition(
+            currentPlayerPositionMs = 5_000L,
+            pendingSeekTargetMs = null,
+            pendingSeekExpiresAtMs = 0L,
+            nowMs = 5_000L,
+            deltaMs = -10_000L,
+            durationMs = duration
+        )
+        assertEquals(0L, clampedLow)
+    }
+
+    @Test
+    fun `resolveEffectivePositionMs suppresses post-seek snap-back until player catches up or lock expires`() {
+        // Player still reporting old position (10s) right after user sought to 45s -> holds 45s
+        assertEquals(
+            45_000L,
+            PlaylistQueueLogic.resolveEffectivePositionMs(
+                playerPositionMs = 10_000L,
+                pendingSeekTargetMs = 45_000L,
+                pendingSeekExpiresAtMs = 2_000L,
+                nowMs = 1_200L
+            )
+        )
+
+        // Player arrives within tolerance (45.2s) -> adopts actual player position smoothly
+        assertEquals(
+            45_200L,
+            PlaylistQueueLogic.resolveEffectivePositionMs(
+                playerPositionMs = 45_200L,
+                pendingSeekTargetMs = 45_000L,
+                pendingSeekExpiresAtMs = 2_000L,
+                nowMs = 1_400L
+            )
+        )
+
+        // Lock window expired -> falls back to player position
+        assertEquals(
+            43_000L,
+            PlaylistQueueLogic.resolveEffectivePositionMs(
+                playerPositionMs = 43_000L,
+                pendingSeekTargetMs = 45_000L,
+                pendingSeekExpiresAtMs = 2_000L,
+                nowMs = 2_500L
+            )
+        )
+    }
+
+    @Test
+    fun `isExpiredHttpStatusCode identifies expired or revoked stream responses`() {
+        assertTrue(PlaylistQueueLogic.isExpiredHttpStatusCode(401))
+        assertTrue(PlaylistQueueLogic.isExpiredHttpStatusCode(403))
+        assertTrue(PlaylistQueueLogic.isExpiredHttpStatusCode(404))
+        assertTrue(PlaylistQueueLogic.isExpiredHttpStatusCode(410))
+        assertFalse(PlaylistQueueLogic.isExpiredHttpStatusCode(200))
+        assertFalse(PlaylistQueueLogic.isExpiredHttpStatusCode(500))
+        assertFalse(PlaylistQueueLogic.isExpiredHttpStatusCode(503))
     }
 }

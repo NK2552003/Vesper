@@ -67,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,6 +102,7 @@ import com.example.playback.GestureHudState
 import com.example.playback.MediaKind
 import com.example.playback.MediaTrackOption
 import com.example.playback.PlaybackErrorType
+import com.example.playback.PlaybackProgress
 import com.example.playback.PlaybackStatus
 import com.example.playback.SkipDirection
 import com.example.playback.SkipFeedback
@@ -123,6 +125,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 private enum class DragGestureMode {
     NONE,
@@ -206,16 +210,35 @@ fun PlayerScreen(
     onSurfaceTap: () -> Unit,
     onPointerMovement: () -> Unit,
     onHoverControlsChanged: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    progressFlow: StateFlow<PlaybackProgress>? = null
 ) {
     val playback = uiState.playback
     val overlay = uiState.overlay
     val prefs = uiState.preferences
     val colors = VesperTheme.colors
 
+    val fallbackProgressFlow = remember {
+        MutableStateFlow(
+            PlaybackProgress(
+                positionMs = playback.positionMs,
+                bufferedPositionMs = playback.bufferedPositionMs,
+                durationMs = playback.durationMs
+            )
+        )
+    }
+    if (progressFlow == null) {
+        fallbackProgressFlow.value = PlaybackProgress(
+            positionMs = playback.positionMs,
+            bufferedPositionMs = playback.bufferedPositionMs,
+            durationMs = playback.durationMs
+        )
+    }
+    val effectiveProgressFlow = progressFlow ?: fallbackProgressFlow
+
     val latestBrightness by rememberUpdatedState(currentBrightness)
     val latestVolume by rememberUpdatedState(playback.effectiveVolume)
-    val latestPositionMs by rememberUpdatedState(playback.positionMs)
+    val latestProgressFlow by rememberUpdatedState(effectiveProgressFlow)
     val latestDurationMs by rememberUpdatedState(playback.durationMs)
     val latestZoom by rememberUpdatedState(overlay.videoZoomScale)
     val latestLocked by rememberUpdatedState(overlay.isScreenLocked)
@@ -337,7 +360,7 @@ fun PlayerScreen(
 
                                     var initialBrightness = latestBrightness
                                     var initialVolume = latestVolume
-                                    val initialPosMs = latestPositionMs
+                                    val initialPosMs = latestProgressFlow.value.positionMs
                                     var pendingSeekMs = initialPosMs
                                     var runningZoom = latestZoom
 
@@ -440,7 +463,8 @@ fun PlayerScreen(
                                                 }
                                                 DragGestureMode.SEEK -> {
                                                     val width = size.width.toFloat().coerceAtLeast(1f)
-                                                    val duration = latestDurationMs
+                                                    val duration = latestProgressFlow.value.durationMs
+                                                        .takeIf { it > 0L } ?: latestDurationMs
                                                     if (duration > 0L) {
                                                         val maxSwipeSpanMs = minOf(duration, 90_000L).coerceAtLeast(10_000L)
                                                         val deltaMs = ((totalDx / width) * maxSwipeSpanMs).roundToLong()
@@ -460,7 +484,9 @@ fun PlayerScreen(
                                     }
 
                                     if (mode == DragGestureMode.SEEK) {
-                                        if (latestDurationMs > 0L) {
+                                        val commitDuration = latestProgressFlow.value.durationMs
+                                            .takeIf { it > 0L } ?: latestDurationMs
+                                        if (commitDuration > 0L) {
                                             latestOnSeekCommitted(pendingSeekMs)
                                         } else {
                                             latestOnSeekCancelled()
@@ -553,7 +579,8 @@ fun PlayerScreen(
                         onOpenAudioTracks = { onOpenSheet(ActivePlayerSheet.AUDIO_TRACKS) },
                         onOpenSpeed = { onOpenSheet(ActivePlayerSheet.SPEED) },
                         onOpenAspectRatio = onCycleAspectRatio,
-                        onHoverControlsChanged = onHoverControlsChanged
+                        onHoverControlsChanged = onHoverControlsChanged,
+                        progressFlow = effectiveProgressFlow
                     )
 
                     // 7b. Screen 6 — Quick Settings Slide-Over Panel
@@ -1258,6 +1285,7 @@ private fun PlaybackErrorCard(
         PlaybackErrorType.UNSUPPORTED_FORMAT -> R.string.error_unsupported_format
         PlaybackErrorType.FILE_ACCESS -> R.string.error_file_access
         PlaybackErrorType.NETWORK_ERROR -> R.string.error_network_stream
+        PlaybackErrorType.EXPIRED_URL -> R.string.error_expired_url
         PlaybackErrorType.DECODER_ERROR -> R.string.error_decoder_failed
         PlaybackErrorType.GENERIC -> R.string.error_generic_playback
     }

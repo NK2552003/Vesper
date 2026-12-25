@@ -24,6 +24,7 @@ enum class PlaybackErrorType {
     UNSUPPORTED_FORMAT,
     FILE_ACCESS,
     NETWORK_ERROR,
+    EXPIRED_URL,
     DECODER_ERROR,
     GENERIC
 }
@@ -90,6 +91,12 @@ data class MediaTrackOption(
     val isExternal: Boolean = false
 )
 
+data class PlaybackProgress(
+    val positionMs: Long = 0L,
+    val bufferedPositionMs: Long = 0L,
+    val durationMs: Long = 0L
+)
+
 data class PlaybackSnapshot(
     val mediaUri: Uri? = null,
     val title: String = "",
@@ -103,6 +110,8 @@ data class PlaybackSnapshot(
     val audioChannels: Int = 0,
     val audioSampleRateHz: Int = 0,
     val isNetworkStream: Boolean = false,
+    val isLiveStream: Boolean = false,
+    val isSeekable: Boolean = true,
     val isOffline: Boolean = false,
     val isReconnecting: Boolean = false,
     val reconnectAttempt: Int = 0,
@@ -140,7 +149,8 @@ data class PlaybackSnapshot(
     val videoQualityBadge: String?
         get() = com.example.data.LibraryLogic.classifyVideoResolution(videoWidth, videoHeight, isHdrVideo)
     val effectiveVolume: Float get() = if (isMuted) 0f else volume
-    val canSeek: Boolean get() = durationMs > 0L && status != PlaybackStatus.ERROR
+    val canSeek: Boolean
+        get() = isSeekable && !isLiveStream && durationMs > 0L && status != PlaybackStatus.ERROR
     val canSkipNext: Boolean
         get() = playlist.isNotEmpty() && (
             repeatMode == RepeatMode.ALL ||

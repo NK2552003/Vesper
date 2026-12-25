@@ -89,10 +89,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.LibraryRepository
 import com.example.playback.EqualizerPreset
 import com.example.playback.MediaTrackOption
+import com.example.playback.PlaybackProgress
 import com.example.playback.PlaybackSnapshot
 import com.example.playback.RepeatMode
 import com.example.playback.SleepTimerOption
@@ -100,6 +103,10 @@ import com.example.playback.formatSpeedLabel
 import com.example.playback.formatTimecode
 import com.example.ui.ActivePlayerSheet
 import com.example.ui.PlayerUiState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.abs
 import com.example.ui.components.PlayerOptionsModalSheet
 import com.example.ui.components.PlaylistBottomSheet
 import com.example.ui.components.PlaylistSidePanel
@@ -162,7 +169,8 @@ fun NowPlayingAudioScreen(
     onSetAbPointA: () -> Unit,
     onSetAbPointB: () -> Unit,
     onClearAbRepeat: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    progressFlow: StateFlow<PlaybackProgress>? = null
 ) {
     val playback = uiState.playback
     val overlay = uiState.overlay
@@ -170,6 +178,9 @@ fun NowPlayingAudioScreen(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val context = LocalContext.current
+    val effectiveProgressFlow = progressFlow ?: remember(playback.positionMs, playback.bufferedPositionMs, playback.durationMs) {
+        MutableStateFlow(PlaybackProgress(playback.positionMs, playback.bufferedPositionMs, playback.durationMs))
+    }
 
     val artworkBitmap by produceState<Bitmap?>(
         initialValue = null,
@@ -258,6 +269,7 @@ fun NowPlayingAudioScreen(
                                 NowPlayingTrackMeta(playback = playback, centered = false)
                                 NowPlayingTimeline(
                                     playback = playback,
+                                    progressFlow = effectiveProgressFlow,
                                     showRemainingTime = overlay.showRemainingTime,
                                     onSeek = onSeek,
                                     onScrubbingChanged = onScrubbingChanged,
@@ -307,6 +319,7 @@ fun NowPlayingAudioScreen(
 
                             NowPlayingTimeline(
                                 playback = playback,
+                                progressFlow = effectiveProgressFlow,
                                 showRemainingTime = overlay.showRemainingTime,
                                 onSeek = onSeek,
                                 onScrubbingChanged = onScrubbingChanged,
@@ -669,23 +682,45 @@ private fun NowPlayingTrackMeta(
 @Composable
 private fun NowPlayingTimeline(
     playback: PlaybackSnapshot,
+    progressFlow: StateFlow<PlaybackProgress>,
     showRemainingTime: Boolean,
     onSeek: (Long) -> Unit,
     onScrubbingChanged: (Boolean) -> Unit,
     onToggleRemainingTime: () -> Unit
 ) {
     val colors = VesperTheme.colors
+    val progress by progressFlow.collectAsStateWithLifecycle()
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
+    var pendingReleaseFraction by remember { mutableStateOf<Float?>(null) }
 
-    val duration = playback.durationMs.coerceAtLeast(0L)
-    val liveFraction = if (duration > 0L) {
-        (playback.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
+    val duration = progress.durationMs.takeIf { it > 0L } ?: playback.durationMs.coerceAtLeast(0L)
+    val liveFraction = when {
+        playback.isLiveStream -> 1f
+        duration > 0L -> (progress.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+        else -> 0f
     }
-    val sliderValue = if (isDragging) dragFraction else liveFraction
-    val displayPosMs = if (isDragging) (dragFraction * duration).roundToLong() else playback.positionMs
+
+    LaunchedEffect(pendingReleaseFraction, liveFraction) {
+        val pending = pendingReleaseFraction ?: return@LaunchedEffect
+        if (abs(liveFraction - pending) <= 0.025f) {
+            pendingReleaseFraction = null
+        } else {
+            delay(700L)
+            pendingReleaseFraction = null
+        }
+    }
+
+    val sliderValue = when {
+        isDragging -> dragFraction
+        pendingReleaseFraction != null -> pendingReleaseFraction!!
+        else -> liveFraction
+    }
+    val displayPosMs = when {
+        isDragging -> (dragFraction * duration).roundToLong()
+        pendingReleaseFraction != null -> (pendingReleaseFraction!! * duration).roundToLong()
+        else -> progress.positionMs
+    }
     val remainingMs = (duration - displayPosMs).coerceAtLeast(0L)
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -693,13 +728,16 @@ private fun NowPlayingTimeline(
             value = sliderValue,
             onValueChange = { value ->
                 if (!isDragging) {
+                    pendingReleaseFraction = null
                     isDragging = true
                     onScrubbingChanged(true)
                 }
                 dragFraction = value.coerceIn(0f, 1f)
             },
             onValueChangeFinished = {
-                val targetMs = (dragFraction * duration).roundToLong()
+                val targetFraction = dragFraction
+                val targetMs = (targetFraction * duration).roundToLong()
+                pendingReleaseFraction = targetFraction
                 isDragging = false
                 onScrubbingChanged(false)
                 onSeek(targetMs)
@@ -721,9 +759,9 @@ private fun NowPlayingTimeline(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = formatTimecode(displayPosMs),
+                text = if (playback.isLiveStream) stringResource(R.string.live_badge) else formatTimecode(displayPosMs),
                 style = VesperTheme.timecodeStyle,
-                color = colors.textSecondary,
+                color = if (playback.isLiveStream) colors.accent else colors.textSecondary,
                 modifier = Modifier.testTag("now_playing_elapsed_time")
             )
 
@@ -732,15 +770,16 @@ private fun NowPlayingTimeline(
                 modifier = Modifier
                     .heightIn(min = 36.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button, onClick = onToggleRemainingTime)
+                    .clickable(enabled = !playback.isLiveStream && duration > 0L, role = Role.Button, onClick = onToggleRemainingTime)
                     .padding(horizontal = 4.dp)
                     .testTag("now_playing_duration_time")
             ) {
                 Text(
-                    text = if (showRemainingTime && duration > 0L) {
-                        "-${formatTimecode(remainingMs)}"
-                    } else {
-                        formatTimecode(duration)
+                    text = when {
+                        playback.isLiveStream -> stringResource(R.string.live_badge)
+                        duration <= 0L -> stringResource(R.string.unknown_timecode)
+                        showRemainingTime -> "-${formatTimecode(remainingMs)}"
+                        else -> formatTimecode(duration)
                     },
                     style = VesperTheme.timecodeStyle,
                     color = colors.textSecondary

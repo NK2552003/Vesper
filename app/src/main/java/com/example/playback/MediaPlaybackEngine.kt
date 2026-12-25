@@ -18,11 +18,13 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,12 +60,26 @@ class MediaPlaybackEngine(
     private val _state = MutableStateFlow(PlaybackSnapshot())
     val state: StateFlow<PlaybackSnapshot> = _state.asStateFlow()
 
+    /**
+     * High-frequency timeline progress isolated from [state] so 250ms ticks only recompose
+     * progress bar & timecode composables rather than the entire screen tree.
+     */
+    private val _progress = MutableStateFlow(PlaybackProgress())
+    val progress: StateFlow<PlaybackProgress> = _progress.asStateFlow()
+
     private var positionPollingJob: Job? = null
     private var activeLoadJob: Job? = null
     private var activeSubtitleLoadJob: Job? = null
     private var delayedSubtitleJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var reconnectJob: Job? = null
+    private var seekCommitJob: Job? = null
+
+    @Volatile
+    private var loadGeneration: Long = 0L
+
+    private var pendingSeekTargetMs: Long? = null
+    private var pendingSeekExpiresAtMs: Long = 0L
     private var reconnectAttemptCount: Int = 0
     private var lastNonZeroVolume: Float = 1f
     private var userStopped: Boolean = false
@@ -79,9 +95,76 @@ class MediaPlaybackEngine(
 
     val player: ExoPlayer = VesperPlayerHolder.getOrCreatePlayer(appContext)
 
+    fun currentPositionMs(): Long {
+        val now = System.currentTimeMillis()
+        return PlaylistQueueLogic.resolveEffectivePositionMs(
+            playerPositionMs = player.currentPosition.coerceAtLeast(0L),
+            pendingSeekTargetMs = pendingSeekTargetMs,
+            pendingSeekExpiresAtMs = pendingSeekExpiresAtMs,
+            nowMs = now
+        )
+    }
+
+    fun currentDurationMs(): Long {
+        return player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+            ?: _progress.value.durationMs.takeIf { it > 0L }
+            ?: _state.value.durationMs
+    }
+
+    private fun emitProgress(positionMs: Long, bufferedPositionMs: Long, durationMs: Long) {
+        val next = PlaybackProgress(
+            positionMs = positionMs.coerceAtLeast(0L),
+            bufferedPositionMs = bufferedPositionMs.coerceAtLeast(0L),
+            durationMs = durationMs.coerceAtLeast(0L)
+        )
+        if (_progress.value != next) {
+            _progress.value = next
+        }
+    }
+
+    private fun clearPendingSeek() {
+        seekCommitJob?.cancel()
+        seekCommitJob = null
+        pendingSeekTargetMs = null
+        pendingSeekExpiresAtMs = 0L
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             syncPlaybackState(playbackState)
+        }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (!_state.value.hasMedia) return
+            val isLive = player.isCurrentMediaItemLive
+            val isSeekable = player.isCurrentMediaItemSeekable
+            val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: _state.value.durationMs
+            emitProgress(currentPositionMs(), player.bufferedPosition.coerceAtLeast(0L), dur)
+            _state.update { current ->
+                if (current.isLiveStream == isLive && current.isSeekable == isSeekable && current.durationMs == dur) {
+                    current
+                } else {
+                    current.copy(
+                        isLiveStream = isLive,
+                        isSeekable = isSeekable,
+                        durationMs = dur
+                    )
+                }
+            }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            val target = pendingSeekTargetMs ?: return
+            val landed = newPosition.positionMs.coerceAtLeast(0L)
+            if (kotlin.math.abs(landed - target) <= 1_200L) {
+                pendingSeekTargetMs = null
+                pendingSeekExpiresAtMs = 0L
+                emitProgress(landed, player.bufferedPosition.coerceAtLeast(0L), currentDurationMs())
+            }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -98,13 +181,15 @@ class MediaPlaybackEngine(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            val pos = player.currentPosition.coerceAtLeast(0L)
-            val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: _state.value.durationMs
+            val pos = currentPositionMs()
+            val buf = player.bufferedPosition.coerceAtLeast(0L)
+            val dur = currentDurationMs()
+            emitProgress(pos, buf, dur)
             _state.update { current ->
                 current.copy(
                     isPlaying = isPlaying,
                     positionMs = pos,
-                    bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
+                    bufferedPositionMs = buf,
                     durationMs = dur
                 )
             }
@@ -213,6 +298,7 @@ class MediaPlaybackEngine(
 
     fun openFiles(uris: List<Uri>, append: Boolean = false) {
         if (uris.isEmpty()) return
+        val generation = ++loadGeneration
         activeLoadJob?.cancel()
         activeLoadJob = scope.launch {
             val newItems = withContext(Dispatchers.IO) {
@@ -226,16 +312,19 @@ class MediaPlaybackEngine(
                     )
                 }
             }
+            if (generation != loadGeneration) return@launch
             applyNewItems(newItems, append = append)
         }
     }
 
     fun openFolder(treeUri: Uri, append: Boolean = false) {
+        val generation = ++loadGeneration
         activeLoadJob?.cancel()
         activeLoadJob = scope.launch {
             val folderItems = withContext(Dispatchers.IO) {
                 scanDocumentTree(treeUri)
             }
+            if (generation != loadGeneration) return@launch
             if (folderItems.isNotEmpty()) {
                 applyNewItems(folderItems, append = append)
             }
@@ -248,9 +337,10 @@ class MediaPlaybackEngine(
         autoPlay: Boolean = true
     ) {
         if (isNetworkUri(uri)) {
-            openStreamUrl(uri.toString())
+            openStreamUrl(uri.toString(), startPositionOverrideMs = startPositionOverrideMs, autoPlay = autoPlay)
             return
         }
+        val generation = ++loadGeneration
         activeLoadJob?.cancel()
         activeLoadJob = scope.launch {
             val item = withContext(Dispatchers.IO) {
@@ -261,6 +351,7 @@ class MediaPlaybackEngine(
                     isNetworkStream = false
                 )
             }
+            if (generation != loadGeneration) return@launch
             persistCurrentProgress(force = true)
             shuffleHistory.clear()
             _state.update { it.copy(playlist = listOf(item), currentIndex = 0) }
@@ -268,7 +359,11 @@ class MediaPlaybackEngine(
         }
     }
 
-    fun openStreamUrl(rawUrl: String) {
+    fun openStreamUrl(
+        rawUrl: String,
+        startPositionOverrideMs: Long? = null,
+        autoPlay: Boolean = true
+    ) {
         val trimmed = rawUrl.trim()
         if (!PlaylistQueueLogic.isValidNetworkStreamUrl(trimmed)) return
         val uri = Uri.parse(trimmed)
@@ -288,11 +383,11 @@ class MediaPlaybackEngine(
         onStreamOpened(trimmed, title, protocol)
 
         _state.update { it.copy(playlist = listOf(item), currentIndex = 0) }
-        loadPlaylistIndex(0, resumeOverrideMs = 0L)
+        loadPlaylistIndex(0, resumeOverrideMs = startPositionOverrideMs ?: 0L, autoPlay = autoPlay)
     }
 
     /**
-     * Opens a pre-built queue (such as the filtered/sorted Media Library) starting at [startIndex].
+     * Opens a pre-built queue (such as a Home folder) starting at [startIndex].
      */
     fun openPlaylistItems(items: List<PlaylistItem>, startIndex: Int = 0) {
         if (items.isEmpty()) return
@@ -426,14 +521,18 @@ class MediaPlaybackEngine(
 
     fun stopPlayback() {
         if (!_state.value.hasMedia) return
+        ++loadGeneration
         persistCurrentProgress(force = true)
         cancelReconnect()
+        clearPendingSeek()
+        activeLoadJob?.cancel()
         userStopped = true
         stopPositionPolling()
         player.playWhenReady = false
         player.stop()
         player.seekTo(0L)
         stopPlaybackService()
+        emitProgress(0L, 0L, _state.value.durationMs)
         _state.update { current ->
             current.copy(
                 status = PlaybackStatus.STOPPED,
@@ -448,18 +547,22 @@ class MediaPlaybackEngine(
     }
 
     fun closeMedia() {
+        ++loadGeneration
         persistCurrentProgress(force = true)
         cancelReconnect()
         cancelSleepTimer()
+        clearPendingSeek()
         delayedSubtitleJob?.cancel()
         activeLoadJob?.cancel()
         activeSubtitleLoadJob?.cancel()
         userStopped = false
         stopPositionPolling()
         shuffleHistory.clear()
+        player.playWhenReady = false
         player.stop()
         player.clearMediaItems()
         stopPlaybackService()
+        emitProgress(0L, 0L, 0L)
         _state.update { current ->
             PlaybackSnapshot(
                 isOffline = current.isOffline,
@@ -476,11 +579,14 @@ class MediaPlaybackEngine(
 
     fun retry() {
         cancelReconnect()
+        clearPendingSeek()
         val snapshot = _state.value
         val idx = snapshot.currentIndex
         if (idx in snapshot.playlist.indices) {
-            val resumeForStream = if (snapshot.isNetworkStream && snapshot.durationMs > 0L && snapshot.positionMs > 0L) {
-                snapshot.positionMs
+            val curPos = currentPositionMs()
+            val curDur = currentDurationMs()
+            val resumeForStream = if (snapshot.isNetworkStream && !snapshot.isLiveStream && curDur > 0L && curPos > 0L) {
+                curPos
             } else {
                 null
             }
@@ -488,34 +594,57 @@ class MediaPlaybackEngine(
         }
     }
 
-    fun seekTo(positionMs: Long) {
+    fun seekTo(positionMs: Long, debounce: Boolean = false) {
         val current = _state.value
-        val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: current.durationMs
+        if (!current.isSeekable || current.isLiveStream) return
+        val duration = currentDurationMs()
         val clamped = PlaylistQueueLogic.clampSeekPositionMs(positionMs, duration)
 
         if (userStopped && current.currentIndex in current.playlist.indices) {
+            clearPendingSeek()
             userStopped = false
             loadPlaylistIndex(current.currentIndex, resumeOverrideMs = clamped, autoPlay = false)
             return
         }
 
-        player.seekTo(clamped)
-        _state.update { state ->
-            state.copy(
-                positionMs = clamped,
-                status = if (state.status == PlaybackStatus.ENDED && clamped < duration) {
-                    PlaybackStatus.READY
-                } else {
-                    state.status
-                }
-            )
+        val now = System.currentTimeMillis()
+        pendingSeekTargetMs = clamped
+        pendingSeekExpiresAtMs = now + PlaylistQueueLogic.SEEK_LOCK_WINDOW_MS
+        emitProgress(clamped, player.bufferedPosition.coerceAtLeast(0L), duration)
+
+        if (current.status == PlaybackStatus.ENDED && clamped < duration) {
+            _state.update { it.copy(status = PlaybackStatus.READY, positionMs = clamped) }
         }
-        persistCurrentProgress(force = true)
+
+        seekCommitJob?.cancel()
+        if (debounce) {
+            seekCommitJob = scope.launch {
+                delay(SEEK_DEBOUNCE_MS)
+                player.seekTo(clamped)
+                persistCurrentProgress(force = true)
+            }
+        } else {
+            player.seekTo(clamped)
+            persistCurrentProgress(force = true)
+        }
     }
 
-    fun skipBy(deltaMs: Long) {
-        val base = player.currentPosition.coerceAtLeast(0L)
-        seekTo(base + deltaMs)
+    fun skipBy(deltaMs: Long): Long {
+        val current = _state.value
+        if (!current.isSeekable || current.isLiveStream) return currentPositionMs()
+        val duration = currentDurationMs()
+        val now = System.currentTimeMillis()
+        val target = PlaylistQueueLogic.accumulateSkipPosition(
+            currentPlayerPositionMs = player.currentPosition.coerceAtLeast(0L),
+            pendingSeekTargetMs = pendingSeekTargetMs,
+            pendingSeekExpiresAtMs = pendingSeekExpiresAtMs,
+            nowMs = now,
+            deltaMs = deltaMs,
+            durationMs = duration
+        )
+        // Debounce rapid consecutive double-taps so ExoPlayer performs one clean keyframe seek
+        seekTo(target, debounce = true)
+        return target
     }
 
     fun setVolume(volume: Float) {
@@ -762,13 +891,15 @@ class MediaPlaybackEngine(
         if (player.isPlaying) {
             startPositionPolling()
         }
-        val pos = player.currentPosition.coerceAtLeast(0L)
-        val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: _state.value.durationMs
+        val pos = currentPositionMs()
+        val buf = player.bufferedPosition.coerceAtLeast(0L)
+        val dur = currentDurationMs()
+        emitProgress(pos, buf, dur)
         _state.update {
             it.copy(
                 isPlaying = player.isPlaying,
                 positionMs = pos,
-                bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
+                bufferedPositionMs = buf,
                 durationMs = dur
             )
         }
@@ -792,9 +923,11 @@ class MediaPlaybackEngine(
     }
 
     fun detachListener() {
+        ++loadGeneration
         persistCurrentProgress(force = true)
         cancelReconnect()
         cancelSleepTimer()
+        clearPendingSeek()
         delayedSubtitleJob?.cancel()
         activeLoadJob?.cancel()
         activeSubtitleLoadJob?.cancel()
@@ -829,14 +962,24 @@ class MediaPlaybackEngine(
         preserveReconnectState: Boolean = false
     ) {
         val item = _state.value.playlist.getOrNull(index) ?: return
+        val generation = ++loadGeneration
         activeLoadJob?.cancel()
         activeSubtitleLoadJob?.cancel()
+        clearPendingSeek()
         if (!preserveReconnectState) {
             cancelReconnect()
         }
         userStopped = false
         stopPositionPolling()
+
+        // Synchronously halt previous media so fast open/close or quick switching
+        // can never overlap audio or flash stale frames from the previous item.
+        player.playWhenReady = false
+        player.stop()
+        player.clearMediaItems()
+
         val initialSpeed = PlaylistQueueLogic.clampSpeed(getDefaultSpeed())
+        emitProgress(resumeOverrideMs?.coerceAtLeast(0L) ?: 0L, 0L, 0L)
 
         _state.update { current ->
             current.copy(
@@ -853,9 +996,11 @@ class MediaPlaybackEngine(
                 audioChannels = 0,
                 audioSampleRateHz = 0,
                 isNetworkStream = item.isNetworkStream,
+                isLiveStream = false,
+                isSeekable = true,
                 status = PlaybackStatus.LOADING,
                 isPlaying = false,
-                positionMs = 0L,
+                positionMs = resumeOverrideMs?.coerceAtLeast(0L) ?: 0L,
                 bufferedPositionMs = 0L,
                 durationMs = 0L,
                 playbackSpeed = initialSpeed,
@@ -879,6 +1024,7 @@ class MediaPlaybackEngine(
                         false
                     }
                 }
+                if (generation != loadGeneration) return@launch
                 if (!isAccessible) {
                     markItemMissing(item.uri)
                     onMediaMissing(item.uri)
@@ -900,6 +1046,7 @@ class MediaPlaybackEngine(
                 !isResumeEnabled() -> 0L
                 else -> getSavedResumePositionMs(item.uri)
             }
+            if (generation != loadGeneration) return@launch
 
             try {
                 player.trackSelectionParameters = player.trackSelectionParameters
@@ -912,6 +1059,7 @@ class MediaPlaybackEngine(
                 val mediaItem = buildMediaItem(item.uri, item.title, item.isNetworkStream, emptyList())
                 if (resumeMs > 0L) {
                     player.setMediaItem(mediaItem, resumeMs)
+                    emitProgress(resumeMs, 0L, 0L)
                 } else {
                     player.setMediaItem(mediaItem)
                 }
@@ -924,6 +1072,7 @@ class MediaPlaybackEngine(
                     onMediaOpened(item.uri, item.title, item.mediaKind, resumeMs, 0L)
                 }
             } catch (t: Throwable) {
+                if (generation != loadGeneration) return@launch
                 _state.update { current ->
                     current.copy(
                         status = PlaybackStatus.ERROR,
@@ -976,8 +1125,10 @@ class MediaPlaybackEngine(
 
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
             ?: _state.value.durationMs
-        val currentPos = player.currentPosition.coerceAtLeast(0L)
+        val currentPos = currentPositionMs()
         val bufferedPos = player.bufferedPosition.coerceAtLeast(0L)
+        val isLive = player.isCurrentMediaItemLive
+        val isSeekable = player.isCurrentMediaItemSeekable
 
         if (playbackState == Player.STATE_ENDED) {
             handlePlaybackEnded(duration)
@@ -1007,10 +1158,14 @@ class MediaPlaybackEngine(
             reconnectAttemptCount = 0
         }
 
+        emitProgress(currentPos, bufferedPos, duration)
+
         _state.update { current ->
             current.copy(
                 status = mappedStatus,
                 isPlaying = player.isPlaying,
+                isLiveStream = isLive,
+                isSeekable = isSeekable,
                 isReconnecting = if (mappedStatus == PlaybackStatus.READY) false else current.isReconnecting,
                 reconnectAttempt = if (mappedStatus == PlaybackStatus.READY) 0 else current.reconnectAttempt,
                 positionMs = currentPos,
@@ -1243,22 +1398,41 @@ class MediaPlaybackEngine(
         if (positionPollingJob?.isActive == true) return
         positionPollingJob = scope.launch {
             while (isActive) {
+                val now = System.currentTimeMillis()
                 val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
-                var pos = player.currentPosition.coerceAtLeast(0L)
                 val snap = _state.value
+                val rawPos = player.currentPosition.coerceAtLeast(0L)
+                var effectivePos = PlaylistQueueLogic.resolveEffectivePositionMs(
+                    playerPositionMs = rawPos,
+                    pendingSeekTargetMs = pendingSeekTargetMs,
+                    pendingSeekExpiresAtMs = pendingSeekExpiresAtMs,
+                    nowMs = now
+                )
+                if (pendingSeekTargetMs != null &&
+                    (now > pendingSeekExpiresAtMs || kotlin.math.abs(rawPos - pendingSeekTargetMs!!) <= 900L)
+                ) {
+                    pendingSeekTargetMs = null
+                    pendingSeekExpiresAtMs = 0L
+                }
+
                 val pointA = snap.abRepeatStartMs
                 val pointB = snap.abRepeatEndMs
-                if (pointA != null && pointB != null && pointB > pointA && pos >= pointB) {
+                if (pointA != null && pointB != null && pointB > pointA && effectivePos >= pointB) {
                     player.seekTo(pointA)
-                    pos = pointA
+                    effectivePos = pointA
                 }
-                _state.update { current ->
-                    current.copy(
-                        positionMs = pos,
-                        bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
-                        durationMs = duration ?: current.durationMs
-                    )
+
+                val resolvedDuration = duration ?: _progress.value.durationMs.takeIf { it > 0L } ?: snap.durationMs
+                // Update ONLY the isolated progress StateFlow on ticks so only the seek bar & timecodes redraw!
+                emitProgress(
+                    positionMs = effectivePos,
+                    bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
+                    durationMs = resolvedDuration
+                )
+                if (duration != null && duration != snap.durationMs) {
+                    _state.update { it.copy(durationMs = duration) }
                 }
+
                 persistCurrentProgress(force = false)
                 delay(if (snap.isAbRepeatLoopActive) AB_REPEAT_POLLING_MS else POLLING_INTERVAL_MS)
             }
@@ -1278,8 +1452,8 @@ class MediaPlaybackEngine(
         if (snapshot.isNetworkStream) return
         if (snapshot.status == PlaybackStatus.ERROR || snapshot.status == PlaybackStatus.LOADING) return
 
-        val pos = player.currentPosition.coerceAtLeast(0L)
-        val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: snapshot.durationMs
+        val pos = currentPositionMs()
+        val dur = currentDurationMs()
         if (dur <= 0L && pos <= 0L) return
 
         lastPersistedTimeMs = now
@@ -1501,6 +1675,17 @@ class MediaPlaybackEngine(
     }
 
     private fun mapPlaybackError(error: PlaybackException, isStream: Boolean): PlaybackErrorType {
+        // Detect expired or forbidden stream URLs (HTTP 401/403/404/410) explicitly so we don't spin on retries
+        var cause: Throwable? = error.cause
+        while (cause != null) {
+            if (cause is HttpDataSource.InvalidResponseCodeException &&
+                PlaylistQueueLogic.isExpiredHttpStatusCode(cause.responseCode)
+            ) {
+                return PlaybackErrorType.EXPIRED_URL
+            }
+            cause = cause.cause
+        }
+
         return when (error.errorCode) {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
@@ -1535,6 +1720,7 @@ class MediaPlaybackEngine(
     companion object {
         private const val POLLING_INTERVAL_MS = 250L
         private const val AB_REPEAT_POLLING_MS = 150L
+        private const val SEEK_DEBOUNCE_MS = 90L
         private const val SLEEP_FADE_WINDOW_MS = 10_000L
         private const val MAX_FOLDER_DEPTH = 3
         private const val MAX_FOLDER_ITEMS = 500

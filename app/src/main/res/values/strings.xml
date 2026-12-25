@@ -194,7 +194,10 @@
     <string name="error_unsupported_format">This media format or codec isn\'t supported on this device.</string>
     <string name="error_file_access">Vesper couldn\'t read this file. It may have been moved, deleted, or had its access revoked.</string>
     <string name="error_network_stream">Couldn\'t connect to this network stream. Check your connection or the stream URL and retry.</string>
+    <string name="error_expired_url">This stream link has expired or is no longer available. Refresh the link and try again.</string>
     <string name="error_decoder_failed">The media decoder encountered a problem while playing this media.</string>
+    <string name="live_badge">LIVE</string>
+    <string name="unknown_timecode">--:--</string>
     <!-- iOS 27 Floating Glass Dock & Phase 5 Media Library -->
     <string name="dock_home">Home</string>
     <string name="dock_library">Library</string>
@@ -329,12 +332,11 @@
     <string name="onboarding_notifications_enabled">Enabled</string>
     <string name="onboarding_notifications_enable">Enable</string>
     <string name="action_auto_scan_storage">Auto Scan Storage</string>
-    <string name="action_choose_folder">Choose Folder</string>
     <string name="onboarding_grant_and_scan">Auto Scan Storage</string>
     <string name="onboarding_skip">Not Now</string>
     <string name="auto_scan_found_format">Found %1$d media items across %2$d folders</string>
-    <string name="auto_scan_scoped_notice">Media access is needed to scan internal storage automatically. Grant permission or use Choose Folder.</string>
-    <string name="auto_scan_permission_denied">Media permission denied. Allow Videos &amp; Audio access in Settings or use Choose Folder.</string>
+    <string name="auto_scan_scoped_notice">Grant Videos &amp; Audio permission so Vesper can scan internal storage automatically.</string>
+    <string name="auto_scan_permission_denied">Media permission denied. Allow Videos &amp; Audio access in Android Settings to auto-scan storage.</string>
 
     <!-- Screen 7 — Adaptive Track Sheets (Subtitles color/size, Audio, Video Info) -->
     <string name="track_tab_subtitles">Subtitles</string>

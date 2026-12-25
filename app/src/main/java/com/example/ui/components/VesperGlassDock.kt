@@ -30,12 +30,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,7 +62,6 @@ import com.example.ui.theme.VesperTheme
 
 enum class VesperDockTab {
     HOME,
-    LIBRARY,
     NETWORK,
     SETTINGS
 }
@@ -128,13 +125,6 @@ fun VesperGlassDock(
                     testTag = "dock_tab_home"
                 )
                 GlassDockItem(
-                    icon = Icons.Rounded.VideoLibrary,
-                    contentDescription = stringResource(R.string.dock_library),
-                    selected = activeTab == VesperDockTab.LIBRARY,
-                    onClick = { onSelectTab(VesperDockTab.LIBRARY) },
-                    testTag = "dock_tab_library"
-                )
-                GlassDockItem(
                     icon = Icons.Rounded.Podcasts,
                     contentDescription = stringResource(R.string.dock_network),
                     selected = activeTab == VesperDockTab.NETWORK,
@@ -151,7 +141,7 @@ fun VesperGlassDock(
             }
         }
 
-        val showOrb = activeTab == VesperDockTab.HOME || activeTab == VesperDockTab.LIBRARY
+        val showOrb = activeTab == VesperDockTab.HOME
         AnimatedVisibility(
             visible = showOrb,
             enter = fadeIn(tween(VesperMotion.FastDurationMs)) + scaleIn(tween(VesperMotion.FastDurationMs), initialScale = 0.86f),
@@ -227,14 +217,6 @@ fun VesperGlassSidebar(
                 testTag = "dock_tab_home"
             )
             SidebarNavItem(
-                icon = Icons.Rounded.VideoLibrary,
-                label = stringResource(R.string.dock_library),
-                expanded = expanded,
-                selected = activeTab == VesperDockTab.LIBRARY,
-                onClick = { onSelectTab(VesperDockTab.LIBRARY) },
-                testTag = "dock_tab_library"
-            )
-            SidebarNavItem(
                 icon = Icons.Rounded.Podcasts,
                 label = stringResource(R.string.dock_network),
                 expanded = expanded,
@@ -254,7 +236,7 @@ fun VesperGlassSidebar(
 
         Spacer(modifier = Modifier.weight(1f))
 
-        val showSidebarOrb = activeTab == VesperDockTab.HOME || activeTab == VesperDockTab.LIBRARY
+        val showSidebarOrb = activeTab == VesperDockTab.HOME
         if (showSidebarOrb) {
             Box(
                 modifier = Modifier.fillMaxWidth(),
@@ -274,7 +256,6 @@ fun VesperGlassSidebar(
 private fun contextualOrbVisual(activeTab: VesperDockTab): Pair<ImageVector, String> {
     return when (activeTab) {
         VesperDockTab.HOME -> Icons.Rounded.FolderOpen to stringResource(R.string.cd_open_file)
-        VesperDockTab.LIBRARY -> Icons.Rounded.CreateNewFolder to stringResource(R.string.cd_add_library_folder)
         VesperDockTab.NETWORK -> Icons.Rounded.FolderOpen to stringResource(R.string.cd_open_file)
         VesperDockTab.SETTINGS -> Icons.Rounded.FolderOpen to stringResource(R.string.cd_open_file)
     }

@@ -3,6 +3,7 @@ package com.example.ui
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import com.example.R
@@ -29,6 +30,7 @@ import com.example.playback.GestureHudState
 import com.example.playback.MediaKind
 import com.example.playback.MediaPlaybackEngine
 import com.example.playback.MediaTrackOption
+import com.example.playback.PlaybackProgress
 import com.example.playback.PlaybackSnapshot
 import com.example.playback.PlaybackStatus
 import com.example.playback.PlaylistItem
@@ -112,7 +114,10 @@ data class PlayerUiState(
     val library: LibraryUiState = LibraryUiState()
 )
 
-class PlayerViewModel(application: Application) : AndroidViewModel(application) {
+class PlayerViewModel(
+    application: Application,
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle()
+) : AndroidViewModel(application) {
 
     private val database = VesperDatabase.getInstance(application.applicationContext)
     private val historyRepository = MediaHistoryRepository(
@@ -136,6 +141,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         getDefaultSpeed = { latestPrefs.value.defaultSpeed },
         isBackgroundAudioEnabled = { latestPrefs.value.backgroundAudioEnabled },
         onSaveProgress = { uri, title, kind, positionMs, durationMs ->
+            snapshotPlaybackToSavedState(uri, isNetworkStream = false, positionMs = positionMs)
             viewModelScope.launch {
                 historyRepository.saveProgress(uri, title, kind.name, positionMs, durationMs)
                 preferencesRepository.saveLastSession(
@@ -151,6 +157,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
         },
         onMediaOpened = { uri, title, kind, positionMs, durationMs ->
+            snapshotPlaybackToSavedState(uri, isNetworkStream = false, positionMs = positionMs)
             viewModelScope.launch {
                 historyRepository.recordOpened(uri, title, kind.name, positionMs, durationMs)
                 preferencesRepository.saveLastSession(
@@ -166,6 +173,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
         },
         onStreamOpened = { url, title, protocol ->
+            snapshotPlaybackToSavedState(Uri.parse(url), isNetworkStream = true, positionMs = 0L)
             viewModelScope.launch {
                 streamHistoryRepository.recordStream(url, title, protocol)
             }
@@ -178,15 +186,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     val player: Player get() = engine.player
+    val playbackProgress: StateFlow<PlaybackProgress> = engine.progress
 
-    private val overlayState = MutableStateFlow(PlayerOverlayState())
-    private val libraryControlsState = MutableStateFlow(LibraryUiState())
+    private val overlayState = MutableStateFlow(
+        PlayerOverlayState(
+            isFullscreen = savedStateHandle.get<Boolean>(KEY_IS_FULLSCREEN) ?: false,
+            isPlayerMinimized = savedStateHandle.get<Boolean>(KEY_IS_MINIMIZED) ?: false
+        )
+    )
+    private val libraryControlsState = MutableStateFlow(
+        LibraryUiState(
+            selectedFolderUri = savedStateHandle.get<String>(KEY_SELECTED_FOLDER)
+        )
+    )
 
     private var autoHideJob: Job? = null
     private var skipFeedbackJob: Job? = null
     private var gestureHudJob: Job? = null
     private var lockHintJob: Job? = null
     private var libraryScanJob: Job? = null
+    private var mediaObserverDebounceJob: Job? = null
+    private var lastAutoSyncAtMs: Long = 0L
+    private var lastSkipDirection: SkipDirection? = null
+    private var lastSkipTimestampMs: Long = 0L
+    private var accumulatedSkipSeconds: Int = 0
     private var speedBeforeLongPressBoost: Float? = null
 
     private val libraryStateFlow: StateFlow<LibraryUiState> = combine(
@@ -243,19 +266,56 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
-        // Quietly refresh already-granted SAF/storage folders on launch so Home & Library stay synced
+        // Quietly refresh media storage on launch & auto-observe MediaStore for newly added files
         viewModelScope.launch {
             refreshStorageStats()
             val savedFolders = libraryRepository.folders.first()
-            if (savedFolders.isNotEmpty()) {
+            if (libraryRepository.hasMediaReadPermission()) {
+                autoScanStorage(silent = true)
+            } else if (savedFolders.isNotEmpty()) {
                 rescanLibrary()
-            } else if (libraryRepository.hasMediaReadPermission()) {
-                autoScanStorage()
             }
         }
 
-        // Background Activity #8: Silently restore last audio session into paused Mini Player on relaunch
+        // Automatically detect newly downloaded / recorded videos & music via MediaStore ContentObserver
         viewModelScope.launch {
+            libraryRepository.observeDeviceMediaChanges().collect {
+                if (!libraryRepository.hasMediaReadPermission()) return@collect
+                mediaObserverDebounceJob?.cancel()
+                mediaObserverDebounceJob = viewModelScope.launch {
+                    delay(1_500L)
+                    autoScanStorage(silent = true)
+                }
+            }
+        }
+
+        // Restore playback cleanly across process death (video, audio, or stream) or relaunch audio Mini Player
+        viewModelScope.launch {
+            val savedUriStr = savedStateHandle.get<String>(KEY_MEDIA_URI)
+            val savedPosMs = savedStateHandle.get<Long>(KEY_POSITION_MS) ?: 0L
+            val savedIsStream = savedStateHandle.get<Boolean>(KEY_IS_STREAM) ?: false
+
+            if (!savedUriStr.isNullOrBlank() && !engine.state.value.hasMedia) {
+                if (savedIsStream) {
+                    engine.openStreamUrl(
+                        rawUrl = savedUriStr,
+                        startPositionOverrideMs = savedPosMs.takeIf { it > 1_000L },
+                        autoPlay = false
+                    )
+                    return@launch
+                } else {
+                    val uri = Uri.parse(savedUriStr)
+                    if (historyRepository.isUriAccessible(uri)) {
+                        engine.openSingleMedia(
+                            uri = uri,
+                            startPositionOverrideMs = savedPosMs.takeIf { it > 1_000L },
+                            autoPlay = false
+                        )
+                        return@launch
+                    }
+                }
+            }
+
             val prefs = preferencesRepository.preferences.first()
             val lastSession = preferencesRepository.lastSession.first()
             if (
@@ -268,6 +328,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val uri = Uri.parse(lastSession.uriString)
                 if (historyRepository.isUriAccessible(uri)) {
                     overlayState.update { it.copy(isPlayerMinimized = true) }
+                    savedStateHandle[KEY_IS_MINIMIZED] = true
                     engine.openSingleMedia(
                         uri = uri,
                         startPositionOverrideMs = lastSession.positionMs.takeIf { it > 1_000L },
@@ -358,6 +419,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun minimizePlayer() {
         if (!engine.state.value.hasMedia) return
         cancelAutoHide()
+        savedStateHandle[KEY_IS_MINIMIZED] = true
+        savedStateHandle[KEY_IS_FULLSCREEN] = false
         overlayState.update {
             it.copy(
                 isPlayerMinimized = true,
@@ -371,6 +434,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun expandMiniPlayer() {
         if (!engine.state.value.hasMedia) return
+        savedStateHandle[KEY_IS_MINIMIZED] = false
         overlayState.update {
             it.copy(
                 isPlayerMinimized = false,
@@ -383,19 +447,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * Option 1: Immediately auto-scans accessible device storage WITHOUT opening a folder picker,
-     * organizing discovered videos and audio folder-wise on Home & Library.
+     * Immediately auto-scans accessible device storage, organizing discovered videos and music
+     * folder-wise on Home (filtering out voice notes, call recordings, and system tones).
      */
-    fun autoScanStorage() {
-        viewModelScope.launch { preferencesRepository.setOnboardingCompleted(true) }
+    fun autoScanStorage(silent: Boolean = false) {
+        if (!silent) {
+            viewModelScope.launch { preferencesRepository.setOnboardingCompleted(true) }
+        }
         if (libraryControlsState.value.isScanning) return
+        lastAutoSyncAtMs = System.currentTimeMillis()
         libraryScanJob?.cancel()
         libraryScanJob = viewModelScope.launch {
             libraryControlsState.update {
                 it.copy(
                     isScanning = true,
                     errorMessage = null,
-                    statusMessage = null,
+                    statusMessage = if (silent) it.statusMessage else null,
                     scanProgress = LibraryScanProgress()
                 )
             }
@@ -403,20 +470,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val result = libraryRepository.autoScanStorage { progress ->
                     libraryControlsState.update { it.copy(scanProgress = progress) }
                 }
-                val app = getApplication<Application>()
-                val message = when {
-                    result.foundItems > 0 -> app.getString(
-                        R.string.auto_scan_found_format,
-                        result.foundItems,
-                        result.folderCount.coerceAtLeast(1)
-                    )
-                    result.scopedStorageLimited -> app.getString(R.string.auto_scan_scoped_notice)
-                    else -> app.getString(R.string.library_folder_no_media)
+                if (!silent) {
+                    val app = getApplication<Application>()
+                    val message = when {
+                        result.foundItems > 0 -> app.getString(
+                            R.string.auto_scan_found_format,
+                            result.foundItems,
+                            result.folderCount.coerceAtLeast(1)
+                        )
+                        result.scopedStorageLimited -> app.getString(R.string.auto_scan_scoped_notice)
+                        else -> app.getString(R.string.library_folder_no_media)
+                    }
+                    showLibraryStatus(message, durationMs = if (result.scopedStorageLimited) 5_500L else 3_200L)
                 }
-                showLibraryStatus(message, durationMs = if (result.scopedStorageLimited) 5_500L else 3_200L)
             } catch (e: Exception) {
-                libraryControlsState.update {
-                    it.copy(errorMessage = e.localizedMessage ?: "Couldn't auto-scan device storage.")
+                if (!silent) {
+                    libraryControlsState.update {
+                        it.copy(errorMessage = e.localizedMessage ?: "Couldn't auto-scan device storage.")
+                    }
                 }
             } finally {
                 libraryControlsState.update { it.copy(isScanning = false, scanProgress = null) }
@@ -510,18 +581,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun selectLibraryFolder(treeUri: String?) {
-        libraryControlsState.update { it.copy(selectedFolderUri = treeUri) }
+        savedStateHandle[KEY_SELECTED_FOLDER] = treeUri
+        libraryControlsState.update {
+            it.copy(
+                selectedFolderUri = treeUri,
+                searchQuery = if (treeUri == null) "" else it.searchQuery,
+                qualityFilter = if (treeUri == null) LibraryQualityFilter.ALL else it.qualityFilter
+            )
+        }
     }
 
     fun openFolderFromHome(bucketKey: String) {
+        savedStateHandle[KEY_SELECTED_FOLDER] = bucketKey
         libraryControlsState.update {
             it.copy(
                 activeTab = LibraryTab.FOLDERS,
                 selectedFolderUri = bucketKey,
+                searchQuery = "",
                 qualityFilter = LibraryQualityFilter.ALL
             )
         }
-        selectDockTab(VesperDockTab.LIBRARY)
+        selectDockTab(VesperDockTab.HOME)
     }
 
     fun setLibrarySearchQuery(query: String) {
@@ -803,6 +883,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun closeMedia() {
         engine.closeMedia()
+        clearPlaybackSavedState()
         viewModelScope.launch { preferencesRepository.clearLastSession() }
         cancelAutoHide()
         overlayState.update {
@@ -830,21 +911,29 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun seekTo(positionMs: Long) {
         engine.seekTo(positionMs)
+        val snap = engine.state.value
+        snap.mediaUri?.let { uri ->
+            snapshotPlaybackToSavedState(uri, snap.isNetworkStream, positionMs)
+        }
         showControlsTemporarily()
     }
 
     fun skipBackward() {
-        if (!engine.state.value.hasMedia) return
+        val snap = engine.state.value
+        if (!snap.hasMedia || !snap.canSeek) return
         val secs = latestPrefs.value.skipSeconds
-        engine.skipBy(-(secs * 1_000L))
+        val targetMs = engine.skipBy(-(secs * 1_000L))
+        snap.mediaUri?.let { snapshotPlaybackToSavedState(it, snap.isNetworkStream, targetMs) }
         triggerSkipFeedback(SkipDirection.BACKWARD, secs)
         showControlsTemporarily()
     }
 
     fun skipForward() {
-        if (!engine.state.value.hasMedia) return
+        val snap = engine.state.value
+        if (!snap.hasMedia || !snap.canSeek) return
         val secs = latestPrefs.value.skipSeconds
-        engine.skipBy(secs * 1_000L)
+        val targetMs = engine.skipBy(secs * 1_000L)
+        snap.mediaUri?.let { snapshotPlaybackToSavedState(it, snap.isNetworkStream, targetMs) }
         triggerSkipFeedback(SkipDirection.FORWARD, secs)
         showControlsTemporarily()
     }
@@ -1165,12 +1254,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     // --- Fullscreen, Controls Auto-Hide, Hover & Drag ---
 
     fun toggleFullscreen() {
-        overlayState.update { it.copy(isFullscreen = !it.isFullscreen) }
+        val nextFullscreen = !overlayState.value.isFullscreen
+        savedStateHandle[KEY_IS_FULLSCREEN] = nextFullscreen
+        overlayState.update { it.copy(isFullscreen = nextFullscreen) }
         showControlsTemporarily()
     }
 
     fun exitFullscreen() {
         if (overlayState.value.isFullscreen) {
+            savedStateHandle[KEY_IS_FULLSCREEN] = false
             overlayState.update { it.copy(isFullscreen = false) }
             showControlsTemporarily()
         }
@@ -1232,10 +1324,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onAppForegrounded() {
         engine.onAppForegrounded()
+        val now = System.currentTimeMillis()
+        if (libraryRepository.hasMediaReadPermission() && now - lastAutoSyncAtMs >= FOREGROUND_RESYNC_COOLDOWN_MS) {
+            autoScanStorage(silent = true)
+        }
     }
 
     fun onAppBackgrounded(inPictureInPicture: Boolean) {
+        val snap = engine.state.value
+        snap.mediaUri?.let { uri ->
+            snapshotPlaybackToSavedState(
+                uri = uri,
+                isNetworkStream = snap.isNetworkStream,
+                positionMs = engine.currentPositionMs()
+            )
+        }
         engine.onAppBackgrounded(inPictureInPicture)
+    }
+
+    private fun snapshotPlaybackToSavedState(uri: Uri, isNetworkStream: Boolean, positionMs: Long) {
+        savedStateHandle[KEY_MEDIA_URI] = uri.toString()
+        savedStateHandle[KEY_IS_STREAM] = isNetworkStream
+        savedStateHandle[KEY_POSITION_MS] = positionMs.coerceAtLeast(0L)
+    }
+
+    private fun clearPlaybackSavedState() {
+        savedStateHandle.remove<String>(KEY_MEDIA_URI)
+        savedStateHandle.remove<Boolean>(KEY_IS_STREAM)
+        savedStateHandle.remove<Long>(KEY_POSITION_MS)
+        savedStateHandle[KEY_IS_FULLSCREEN] = false
+        savedStateHandle[KEY_IS_MINIMIZED] = false
     }
 
     private fun showControlsTemporarily() {
@@ -1290,12 +1408,28 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun triggerSkipFeedback(direction: SkipDirection, seconds: Int) {
+        val now = System.currentTimeMillis()
+        if (lastSkipDirection == direction && (now - lastSkipTimestampMs) <= SKIP_ACCUMULATION_WINDOW_MS) {
+            accumulatedSkipSeconds += seconds
+        } else {
+            accumulatedSkipSeconds = seconds
+        }
+        lastSkipDirection = direction
+        lastSkipTimestampMs = now
+
         skipFeedbackJob?.cancel()
         overlayState.update {
-            it.copy(skipFeedback = SkipFeedback(direction = direction, amountSeconds = seconds))
+            it.copy(
+                skipFeedback = SkipFeedback(
+                    direction = direction,
+                    amountSeconds = accumulatedSkipSeconds
+                )
+            )
         }
         skipFeedbackJob = viewModelScope.launch {
             delay(VesperMotion.SkipFeedbackDurationMs)
+            lastSkipDirection = null
+            accumulatedSkipSeconds = 0
             overlayState.update { it.copy(skipFeedback = null) }
         }
     }
@@ -1324,6 +1458,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         gestureHudJob?.cancel()
         lockHintJob?.cancel()
         libraryScanJob?.cancel()
+        mediaObserverDebounceJob?.cancel()
         engine.detachListener()
+    }
+
+    companion object {
+        private const val KEY_MEDIA_URI = "saved_media_uri"
+        private const val KEY_IS_STREAM = "saved_media_is_stream"
+        private const val KEY_POSITION_MS = "saved_media_position_ms"
+        private const val KEY_IS_FULLSCREEN = "saved_is_fullscreen"
+        private const val KEY_IS_MINIMIZED = "saved_is_minimized"
+        private const val KEY_SELECTED_FOLDER = "saved_selected_folder"
+        private const val SKIP_ACCUMULATION_WINDOW_MS = 850L
+        private const val FOREGROUND_RESYNC_COOLDOWN_MS = 8_000L
     }
 }

@@ -34,13 +34,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -51,9 +48,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
@@ -90,7 +84,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected as semanticsSelected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -121,37 +114,27 @@ import com.example.ui.components.vesperBackdropSource
 import com.example.ui.theme.VesperTheme
 
 /**
- * Screen 3 — Library:
- * - Tabs for Videos, Audio, and Folders (with folder drill-down + BackHandler)
- * - Grid / List view toggle
- * - Cached 16:9 thumbnails with duration & resolution badges
- * - Live search, Sort sheet, and quality/duration filter chips
- * - Long-press (and item options menu) for Play, Add to playlist, Details, and Delete
- * - Non-blocking background scan progress bar + bespoke Empty & Error illustrations
+ * Inline folder drill-down view opened when clicking a folder card on Home.
+ * Keeps Vesper streamlined to a single Home folder grid + click-to-browse experience.
  */
 @Composable
-fun LibraryScreen(
+fun HomeFolderDetailView(
+    selectedFolderUri: String,
+    folderDisplayName: String,
     folders: List<LibraryFolderEntity>,
     mediaItems: List<LibraryMediaEntity>,
-    activeTab: LibraryTab,
     viewMode: LibraryViewMode,
-    selectedFolderUri: String?,
     searchQuery: String,
     qualityFilter: LibraryQualityFilter,
     sortOrder: LibrarySortOrder,
     isScanning: Boolean,
     scanProgress: LibraryScanProgress?,
-    errorMessage: String?,
     statusMessage: String?,
-    onTabChange: (LibraryTab) -> Unit,
+    onBack: () -> Unit,
     onToggleViewMode: () -> Unit,
-    onSelectFolder: (String?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onQualityFilterChange: (LibraryQualityFilter) -> Unit,
     onSortOrderChange: (LibrarySortOrder) -> Unit,
-    onAddFolderClick: () -> Unit,
-    onAutoScanStorageClick: () -> Unit = {},
-    onRemoveFolderClick: (String) -> Unit,
     onRescanClick: () -> Unit,
     onPlayLibraryItem: (items: List<LibraryMediaEntity>, index: Int) -> Unit,
     onAddToPlaylist: (LibraryMediaEntity) -> Unit,
@@ -176,27 +159,13 @@ fun LibraryScreen(
 
     val mediaGridState = rememberLazyGridState()
     val mediaListState = rememberLazyListState()
-    val foldersGridState = rememberLazyGridState()
-    val foldersListState = rememberLazyListState()
-    val emptyScrollState = rememberScrollState()
 
-    val isHeaderScrolled by remember(activeTab, viewMode, selectedFolderUri, folders.size) {
+    val isHeaderScrolled by remember(viewMode) {
         derivedStateOf {
-            when {
-                folders.isEmpty() -> emptyScrollState.value > 12
-                activeTab == LibraryTab.FOLDERS && selectedFolderUri == null -> {
-                    if (viewMode == LibraryViewMode.GRID) {
-                        foldersGridState.firstVisibleItemIndex > 0 || foldersGridState.firstVisibleItemScrollOffset > 12
-                    } else {
-                        foldersListState.firstVisibleItemIndex > 0 || foldersListState.firstVisibleItemScrollOffset > 12
-                    }
-                }
-                viewMode == LibraryViewMode.GRID -> {
-                    mediaGridState.firstVisibleItemIndex > 0 || mediaGridState.firstVisibleItemScrollOffset > 12
-                }
-                else -> {
-                    mediaListState.firstVisibleItemIndex > 0 || mediaListState.firstVisibleItemScrollOffset > 12
-                }
+            if (viewMode == LibraryViewMode.GRID) {
+                mediaGridState.firstVisibleItemIndex > 0 || mediaGridState.firstVisibleItemScrollOffset > 12
+            } else {
+                mediaListState.firstVisibleItemIndex > 0 || mediaListState.firstVisibleItemScrollOffset > 12
             }
         }
     }
@@ -207,46 +176,23 @@ fun LibraryScreen(
         }
     }
 
-    val folderGroups = remember(folders, mediaItems) {
-        LibraryLogic.buildFolderGroups(folders, mediaItems)
-    }
-
-    val selectedFolderDisplayName = remember(folders, folderGroups, selectedFolderUri) {
-        if (selectedFolderUri == null) null
-        else {
-            folderGroups.firstOrNull { it.bucketKey == selectedFolderUri }?.displayName
-                ?: folders.firstOrNull { it.treeUriString == selectedFolderUri }?.displayName
-                ?: selectedFolderUri.removePrefix(LibraryLogic.SUBFOLDER_PREFIX)
-                    .substringAfterLast('/')
-                    .substringAfterLast(':')
-                    .takeIf { it.isNotBlank() }
-        }
-    }
-
-    // Back closes revealed search first, then exits folder drill-down
     BackHandler(enabled = isActivePage && searchVisible) {
         if (searchQuery.isNotEmpty()) onSearchQueryChange("")
         isSearchExpanded = false
     }
-    BackHandler(enabled = isActivePage && !searchVisible && activeTab == LibraryTab.FOLDERS && selectedFolderDisplayName != null) {
-        onSelectFolder(null)
+    BackHandler(enabled = isActivePage && !searchVisible) {
+        onBack()
     }
 
-    val displayedItems = remember(mediaItems, activeTab, selectedFolderUri, searchQuery, qualityFilter, sortOrder) {
+    val displayedItems = remember(mediaItems, selectedFolderUri, searchQuery, qualityFilter, sortOrder) {
         LibraryLogic.filterAndSortForTab(
             items = mediaItems,
-            tab = activeTab,
+            tab = LibraryTab.FOLDERS,
             selectedFolderUri = selectedFolderUri,
             query = searchQuery,
             qualityFilter = qualityFilter,
             sortOrder = sortOrder
         )
-    }
-
-    val filteredFolders = remember(folders, searchQuery) {
-        val q = searchQuery.trim()
-        if (q.isEmpty()) folders
-        else folders.filter { it.displayName.contains(q, ignoreCase = true) }
     }
 
     val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -263,7 +209,7 @@ fun LibraryScreen(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
-        label = "library_header_clearance"
+        label = "folder_detail_header_clearance"
     )
 
     val backdropState = rememberVesperBackdropState()
@@ -272,7 +218,7 @@ fun LibraryScreen(
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
-            .testTag("library_screen"),
+            .testTag("home_folder_detail_screen"),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -284,9 +230,8 @@ fun LibraryScreen(
                 .padding(top = headerTopClearance)
                 .padding(horizontal = spacing.screenMargin)
         ) {
-            // Background Activity #4: Non-blocking scan progress banner
             AnimatedVisibility(visible = isScanning, enter = fadeIn(), exit = fadeOut()) {
-                LibraryScanProgressBanner(
+                FolderScanProgressBanner(
                     progress = scanProgress,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -294,7 +239,6 @@ fun LibraryScreen(
                 )
             }
 
-            // Transient feedback banner (Add to playlist / Delete)
             AnimatedVisibility(visible = !statusMessage.isNullOrBlank(), enter = fadeIn(), exit = fadeOut()) {
                 Surface(
                     color = colors.accentContainer,
@@ -302,7 +246,7 @@ fun LibraryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = spacing.sm)
-                        .testTag("library_status_banner")
+                        .testTag("folder_status_banner")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = spacing.md, vertical = 10.dp),
@@ -329,88 +273,42 @@ fun LibraryScreen(
                 }
             }
 
-            // Segmented tabs: Videos | Audio | Folders
-            LibraryTabBar(
-                activeTab = activeTab,
-                onSelectTab = onTabChange,
-                modifier = Modifier.fillMaxWidth()
+            // Quality / Duration filter chips
+            val filterChips = listOf(
+                LibraryQualityFilter.ALL to stringResource(R.string.library_filter_all),
+                LibraryQualityFilter.ULTRA_HD to stringResource(R.string.library_filter_uhd),
+                LibraryQualityFilter.HD to stringResource(R.string.library_filter_hd),
+                LibraryQualityFilter.LONG to stringResource(R.string.library_filter_long)
             )
-
-            // Folder drill-down breadcrumb when browsing inside a folder
-            if (activeTab == LibraryTab.FOLDERS && selectedFolderDisplayName != null) {
-                Spacer(modifier = Modifier.height(spacing.xs))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { onSelectFolder(null) },
-                        modifier = Modifier.testTag("library_folder_back_button")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("folder_filter_chips_row"),
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                filterChips.forEach { (chip, label) ->
+                    val selected = qualityFilter == chip
+                    Surface(
+                        onClick = { onQualityFilterChange(chip) },
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (selected) colors.accent else colors.panel,
+                        contentColor = if (selected) colors.onAccent else colors.textPrimary,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics { semanticsSelected = selected }
+                            .testTag("folder_chip_${chip.name.lowercase()}")
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.cd_back),
-                            tint = colors.accent
-                        )
-                    }
-                    Text(
-                        text = selectedFolderDisplayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // Quality / Duration filter chips on media views
-            val showFilterChips = activeTab != LibraryTab.FOLDERS || selectedFolderDisplayName != null
-            if (showFilterChips) {
-                Spacer(modifier = Modifier.height(spacing.xs))
-                val filterChips = if (activeTab == LibraryTab.AUDIO) {
-                    listOf(
-                        LibraryQualityFilter.ALL to stringResource(R.string.library_filter_all),
-                        LibraryQualityFilter.LONG to stringResource(R.string.library_filter_long)
-                    )
-                } else {
-                    listOf(
-                        LibraryQualityFilter.ALL to stringResource(R.string.library_filter_all),
-                        LibraryQualityFilter.ULTRA_HD to stringResource(R.string.library_filter_uhd),
-                        LibraryQualityFilter.HD to stringResource(R.string.library_filter_hd),
-                        LibraryQualityFilter.LONG to stringResource(R.string.library_filter_long)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .testTag("library_filter_chips_row"),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    filterChips.forEach { (chip, label) ->
-                        val selected = qualityFilter == chip
-                        Surface(
-                            onClick = { onQualityFilterChange(chip) },
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (selected) colors.accent else colors.panel,
-                            contentColor = if (selected) colors.onAccent else colors.textPrimary,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .semantics { semanticsSelected = selected }
-                                .testTag("library_chip_${chip.name.lowercase()}")
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1
-                                )
-                            }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -418,91 +316,12 @@ fun LibraryScreen(
 
             Spacer(modifier = Modifier.height(spacing.md))
 
-            // Main content: Error / Empty Folders / Folders Browser / Media Grid or List
             when {
-                !errorMessage.isNullOrBlank() -> {
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    ) {
-                        val minCardHeight = (maxHeight - bottomContentPadding).coerceAtLeast(280.dp)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(bottom = bottomContentPadding),
-                            contentAlignment = Alignment.TopCenter
-                        ) {
-                            VesperEmptyStateCard(
-                                illustration = VesperIllustrationKind.ERROR_PLAYBACK,
-                                title = stringResource(R.string.error_title_unplayable),
-                                body = errorMessage,
-                                actionLabel = stringResource(R.string.action_try_again),
-                                actionIcon = Icons.Rounded.Refresh,
-                                actionTestTag = "library_error_retry_button",
-                                onActionClick = onRescanClick,
-                                fillFullHeight = true,
-                                modifier = Modifier.heightIn(min = minCardHeight)
-                            )
-                        }
-                    }
-                }
-
-                folders.isEmpty() -> {
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    ) {
-                        val minCardHeight = (maxHeight - bottomContentPadding).coerceAtLeast(300.dp)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(emptyScrollState)
-                                .padding(bottom = bottomContentPadding),
-                            contentAlignment = Alignment.TopCenter
-                        ) {
-                            VesperEmptyStateCard(
-                                illustration = VesperIllustrationKind.EMPTY_LIBRARY,
-                                title = stringResource(R.string.library_empty_title),
-                                body = stringResource(R.string.library_empty_body),
-                                actionLabel = stringResource(R.string.action_auto_scan_storage),
-                                actionIcon = Icons.Rounded.Folder,
-                                actionTestTag = "library_auto_scan_cta",
-                                onActionClick = onAutoScanStorageClick,
-                                secondaryActionLabel = stringResource(R.string.action_choose_folder),
-                                secondaryActionIcon = Icons.Rounded.CreateNewFolder,
-                                secondaryActionTestTag = "library_add_folder_cta",
-                                onSecondaryActionClick = onAddFolderClick,
-                                fillFullHeight = true,
-                                modifier = Modifier.heightIn(min = minCardHeight)
-                            )
-                        }
-                    }
-                }
-
-                activeTab == LibraryTab.FOLDERS && selectedFolderDisplayName == null -> {
-                    LibraryFoldersBrowser(
-                        folders = filteredFolders,
-                        viewMode = viewMode,
-                        gridState = foldersGridState,
-                        listState = foldersListState,
-                        bottomPadding = bottomContentPadding,
-                        onOpenFolder = { onSelectFolder(it.treeUriString) },
-                        onRemoveFolder = onRemoveFolderClick,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    )
-                }
-
                 displayedItems.isEmpty() -> {
-                    val emptyTitle = when {
-                        searchQuery.isNotBlank() -> stringResource(R.string.library_no_search_results)
-                        activeTab == LibraryTab.AUDIO -> stringResource(R.string.library_empty_audio_title)
-                        activeTab == LibraryTab.VIDEOS -> stringResource(R.string.library_empty_videos_title)
-                        else -> stringResource(R.string.library_folder_no_media)
+                    val emptyTitle = if (searchQuery.isNotBlank()) {
+                        stringResource(R.string.library_no_search_results)
+                    } else {
+                        stringResource(R.string.library_folder_no_media)
                     }
                     BoxWithConstraints(
                         modifier = Modifier
@@ -528,16 +347,16 @@ fun LibraryScreen(
                                 actionLabel = if (searchQuery.isNotBlank()) {
                                     stringResource(R.string.action_clear_all)
                                 } else {
-                                    stringResource(R.string.library_add_folder)
+                                    stringResource(R.string.tooltip_rescan)
                                 },
-                                actionIcon = if (searchQuery.isNotBlank()) Icons.Rounded.Close else Icons.Rounded.CreateNewFolder,
-                                actionTestTag = "library_empty_secondary_cta",
+                                actionIcon = if (searchQuery.isNotBlank()) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                                actionTestTag = "folder_empty_action_cta",
                                 onActionClick = {
                                     if (searchQuery.isNotBlank()) {
                                         onSearchQueryChange("")
                                         isSearchExpanded = false
                                     } else {
-                                        onAddFolderClick()
+                                        onRescanClick()
                                     }
                                 },
                                 fillFullHeight = true,
@@ -554,7 +373,7 @@ fun LibraryScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .testTag("library_media_grid"),
+                            .testTag("folder_media_grid"),
                         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                         verticalArrangement = Arrangement.spacedBy(spacing.sm),
                         contentPadding = PaddingValues(bottom = bottomContentPadding)
@@ -567,7 +386,7 @@ fun LibraryScreen(
                                 index = index,
                                 modifier = Modifier.animateItem()
                             ) {
-                                LibraryMediaGridCard(
+                                FolderMediaGridCard(
                                     item = item,
                                     onClick = { onPlayLibraryItem(displayedItems, index) },
                                     onOpenContextMenu = { contextItem = item }
@@ -583,7 +402,7 @@ fun LibraryScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .testTag("library_media_list"),
+                            .testTag("folder_media_list"),
                         verticalArrangement = Arrangement.spacedBy(spacing.xs),
                         contentPadding = PaddingValues(bottom = bottomContentPadding)
                     ) {
@@ -595,7 +414,7 @@ fun LibraryScreen(
                                 index = index,
                                 modifier = Modifier.animateItem()
                             ) {
-                                LibraryMediaListRow(
+                                FolderMediaListRow(
                                     item = item,
                                     onClick = { onPlayLibraryItem(displayedItems, index) },
                                     onOpenContextMenu = { contextItem = item }
@@ -607,20 +426,26 @@ fun LibraryScreen(
             }
         }
 
-        // Compact top header (clean with sub-heading at top, floating blur pill when scrolled or searching)
         VesperFloatingGlassHeader(
-            title = stringResource(R.string.library_title),
-            subtitle = if (folders.isEmpty()) {
-                stringResource(R.string.library_subtitle_empty)
-            } else {
-                stringResource(R.string.library_summary_format, mediaItems.size, folders.size)
-            },
+            title = folderDisplayName,
+            subtitle = stringResource(R.string.home_folder_item_count_format, displayedItems.size),
             isScrolled = isHeaderScrolled,
             backdropState = backdropState,
             isExpanded = searchVisible,
-            headerTestTag = "library_floating_header",
+            headerTestTag = "folder_detail_header",
+            leading = {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("folder_detail_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = colors.accent
+                    )
+                }
+            },
             actions = {
-                // Search icon-only trigger (reveals animated search field on click)
                 VesperIconButtonWithTooltip(
                     icon = Icons.Rounded.Search,
                     contentDescription = stringResource(R.string.cd_search_library),
@@ -634,10 +459,9 @@ fun LibraryScreen(
                             isSearchExpanded = true
                         }
                     },
-                    testTag = "library_search_toggle_button"
+                    testTag = "folder_search_toggle_button"
                 )
 
-                // Refresh / Rescan icon always positioned cleanly on the right of Library heading
                 if (isScanning) {
                     Box(
                         modifier = Modifier.size(48.dp),
@@ -649,7 +473,7 @@ fun LibraryScreen(
                             strokeWidth = 2.5.dp,
                             modifier = Modifier
                                 .size(20.dp)
-                                .testTag("library_scanning_indicator")
+                                .testTag("folder_scanning_indicator")
                         )
                     }
                 } else {
@@ -657,38 +481,34 @@ fun LibraryScreen(
                         icon = Icons.Rounded.Refresh,
                         contentDescription = stringResource(R.string.cd_rescan_library),
                         tooltipText = stringResource(R.string.tooltip_rescan),
-                        onClick = {
-                            if (folders.isNotEmpty()) onRescanClick() else onAutoScanStorageClick()
-                        },
-                        testTag = "library_rescan_button"
+                        onClick = onRescanClick,
+                        testTag = "folder_rescan_button"
                     )
                 }
 
-                if (folders.isNotEmpty()) {
-                    VesperIconButtonWithTooltip(
-                        icon = if (viewMode == LibraryViewMode.GRID) {
-                            Icons.AutoMirrored.Rounded.ViewList
-                        } else {
-                            Icons.Rounded.GridView
-                        },
-                        contentDescription = stringResource(R.string.cd_toggle_view_mode),
-                        tooltipText = stringResource(
-                            if (viewMode == LibraryViewMode.GRID) R.string.tooltip_list_view
-                            else R.string.tooltip_grid_view
-                        ),
-                        onClick = onToggleViewMode,
-                        testTag = "library_view_toggle_button"
-                    )
+                VesperIconButtonWithTooltip(
+                    icon = if (viewMode == LibraryViewMode.GRID) {
+                        Icons.AutoMirrored.Rounded.ViewList
+                    } else {
+                        Icons.Rounded.GridView
+                    },
+                    contentDescription = stringResource(R.string.cd_toggle_view_mode),
+                    tooltipText = stringResource(
+                        if (viewMode == LibraryViewMode.GRID) R.string.tooltip_list_view
+                        else R.string.tooltip_grid_view
+                    ),
+                    onClick = onToggleViewMode,
+                    testTag = "folder_view_toggle_button"
+                )
 
-                    VesperIconButtonWithTooltip(
-                        icon = Icons.Rounded.SwapVert,
-                        contentDescription = stringResource(R.string.cd_sort_library),
-                        tooltipText = stringResource(R.string.tooltip_sort),
-                        tint = if (sortOrder != LibrarySortOrder.NAME_ASC) colors.accent else colors.textPrimary,
-                        onClick = { showSortSheet = true },
-                        testTag = "library_sort_button"
-                    )
-                }
+                VesperIconButtonWithTooltip(
+                    icon = Icons.Rounded.SwapVert,
+                    contentDescription = stringResource(R.string.cd_sort_library),
+                    tooltipText = stringResource(R.string.tooltip_sort),
+                    tint = if (sortOrder != LibrarySortOrder.NAME_ASC) colors.accent else colors.textPrimary,
+                    onClick = { showSortSheet = true },
+                    testTag = "folder_sort_button"
+                )
             },
             expandedContent = {
                 TextField(
@@ -720,7 +540,7 @@ fun LibraryScreen(
                                     isSearchExpanded = false
                                 }
                             },
-                            modifier = Modifier.testTag("library_clear_search_button")
+                            modifier = Modifier.testTag("folder_clear_search_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -746,7 +566,7 @@ fun LibraryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(searchFocusRequester)
-                        .testTag("library_search_input")
+                        .testTag("folder_search_input")
                 )
             },
             modifier = Modifier.align(Alignment.TopCenter)
@@ -790,6 +610,7 @@ fun LibraryScreen(
 
     detailsItem?.let { item ->
         val folderName = folders.firstOrNull { it.treeUriString == item.folderTreeUri }?.displayName
+            ?: folderDisplayName
         LibraryMediaDetailsSheet(
             item = item,
             folderName = folderName,
@@ -814,54 +635,7 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun LibraryTabBar(
-    activeTab: LibraryTab,
-    onSelectTab: (LibraryTab) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = VesperTheme.colors
-    val tabs = listOf(
-        LibraryTab.VIDEOS to stringResource(R.string.library_tab_videos),
-        LibraryTab.AUDIO to stringResource(R.string.library_tab_audio),
-        LibraryTab.FOLDERS to stringResource(R.string.library_tab_folders)
-    )
-
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(colors.panel)
-            .padding(4.dp)
-            .testTag("library_tab_bar"),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        tabs.forEach { (tab, label) ->
-            val selected = activeTab == tab
-            Surface(
-                onClick = { onSelectTab(tab) },
-                shape = RoundedCornerShape(999.dp),
-                color = if (selected) colors.accent else Color.Transparent,
-                contentColor = if (selected) colors.onAccent else colors.textSecondary,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .semantics { semanticsSelected = selected }
-                    .testTag("library_tab_${tab.name.lowercase()}")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LibraryScanProgressBanner(
+private fun FolderScanProgressBanner(
     progress: LibraryScanProgress?,
     modifier: Modifier = Modifier
 ) {
@@ -871,7 +645,7 @@ private fun LibraryScanProgressBanner(
     Surface(
         color = colors.panel,
         shape = RoundedCornerShape(16.dp),
-        modifier = modifier.testTag("library_scan_progress_banner")
+        modifier = modifier.testTag("folder_scan_progress_banner")
     ) {
         Column(
             modifier = Modifier
@@ -935,157 +709,9 @@ private fun LibraryScanProgressBanner(
     }
 }
 
-@Composable
-private fun LibraryFoldersBrowser(
-    folders: List<LibraryFolderEntity>,
-    viewMode: LibraryViewMode,
-    gridState: LazyGridState,
-    listState: LazyListState,
-    bottomPadding: androidx.compose.ui.unit.Dp,
-    onOpenFolder: (LibraryFolderEntity) -> Unit,
-    onRemoveFolder: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = VesperTheme.colors
-    val spacing = VesperTheme.spacing
-
-    if (viewMode == LibraryViewMode.GRID) {
-        LazyVerticalGrid(
-            state = gridState,
-            columns = GridCells.Adaptive(minSize = 180.dp),
-            modifier = modifier.testTag("library_folders_grid"),
-            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(spacing.sm),
-            contentPadding = PaddingValues(bottom = bottomPadding)
-        ) {
-            itemsIndexed(folders, key = { _, f -> f.treeUriString }) { _, folder ->
-                Surface(
-                    onClick = { onOpenFolder(folder) },
-                    color = colors.panel,
-                    shape = RoundedCornerShape(spacing.cardRadius),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("library_folder_card")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(spacing.cardPadding),
-                        verticalArrangement = Arrangement.spacedBy(spacing.xs)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(spacing.itemRadius))
-                                    .background(colors.accentContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Folder,
-                                    contentDescription = null,
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            IconButton(onClick = { onRemoveFolder(folder.treeUriString) }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = stringResource(R.string.cd_remove_item),
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            text = folder.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = stringResource(R.string.playlist_count_format, folder.itemCount),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textSecondary
-                        )
-                    }
-                }
-            }
-        }
-    } else {
-        LazyColumn(
-            state = listState,
-            modifier = modifier.testTag("library_folders_list"),
-            verticalArrangement = Arrangement.spacedBy(spacing.xs),
-            contentPadding = PaddingValues(bottom = bottomPadding)
-        ) {
-            items(folders, key = { it.treeUriString }) { folder ->
-                Surface(
-                    onClick = { onOpenFolder(folder) },
-                    color = colors.panel,
-                    shape = RoundedCornerShape(spacing.itemRadius),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("library_folder_card")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = spacing.md, end = spacing.xs, top = spacing.sm, bottom = spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.accentContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Folder,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(spacing.md))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = folder.displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = stringResource(R.string.playlist_count_format, folder.itemCount),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textSecondary
-                            )
-                        }
-                        IconButton(onClick = { onRemoveFolder(folder.treeUriString) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = stringResource(R.string.cd_remove_item),
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryMediaGridCard(
+private fun FolderMediaGridCard(
     item: LibraryMediaEntity,
     onClick: () -> Unit,
     onOpenContextMenu: () -> Unit
@@ -1115,7 +741,7 @@ private fun LibraryMediaGridCard(
                 onClick = onClick,
                 onLongClick = onOpenContextMenu
             )
-            .testTag("library_media_card")
+            .testTag("folder_media_card")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(
@@ -1158,12 +784,11 @@ private fun LibraryMediaGridCard(
                     }
                 }
 
-                // Accessible 48.dp touch target for context actions (desktop / quick tap)
                 IconButton(
                     onClick = onOpenContextMenu,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .testTag("library_item_more_button")
+                        .testTag("folder_item_more_button")
                 ) {
                     Box(
                         modifier = Modifier
@@ -1229,7 +854,7 @@ private fun LibraryMediaGridCard(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryMediaListRow(
+private fun FolderMediaListRow(
     item: LibraryMediaEntity,
     onClick: () -> Unit,
     onOpenContextMenu: () -> Unit
@@ -1259,7 +884,7 @@ private fun LibraryMediaListRow(
                 onClick = onClick,
                 onLongClick = onOpenContextMenu
             )
-            .testTag("library_media_row")
+            .testTag("folder_media_row")
     ) {
         Row(
             modifier = Modifier
@@ -1337,7 +962,7 @@ private fun LibraryMediaListRow(
 
             IconButton(
                 onClick = onOpenContextMenu,
-                modifier = Modifier.testTag("library_item_more_button")
+                modifier = Modifier.testTag("folder_item_more_button")
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,

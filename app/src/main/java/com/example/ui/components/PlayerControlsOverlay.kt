@@ -95,8 +95,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.playback.MediaKind
+import com.example.playback.PlaybackProgress
 import com.example.playback.PlaybackSnapshot
 import com.example.playback.PlaybackStatus
 import com.example.playback.SleepTimerOption
@@ -104,6 +106,8 @@ import com.example.playback.formatSpeedLabel
 import com.example.playback.formatTimecode
 import com.example.ui.theme.VesperMotion
 import com.example.ui.theme.VesperTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 private val OverlayForeground = Color.White
 private val OverlaySecondary = Color(0xD9FFFFFF)
@@ -155,10 +159,28 @@ fun PlayerControlsOverlay(
     onOpenSpeed: () -> Unit,
     onOpenAspectRatio: () -> Unit,
     onHoverControlsChanged: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    progressFlow: StateFlow<PlaybackProgress>? = null
 ) {
     val spacing = VesperTheme.spacing
     val colors = VesperTheme.colors
+    val fallbackProgressFlow = remember {
+        MutableStateFlow(
+            PlaybackProgress(
+                positionMs = playback.positionMs,
+                bufferedPositionMs = playback.bufferedPositionMs,
+                durationMs = playback.durationMs
+            )
+        )
+    }
+    if (progressFlow == null) {
+        fallbackProgressFlow.value = PlaybackProgress(
+            positionMs = playback.positionMs,
+            bufferedPositionMs = playback.bufferedPositionMs,
+            durationMs = playback.durationMs
+        )
+    }
+    val effectiveProgressFlow = progressFlow ?: fallbackProgressFlow
 
     val replayIcon = when (skipSeconds) {
         5 -> Icons.Rounded.Replay5
@@ -317,6 +339,7 @@ fun PlayerControlsOverlay(
                     icon = replayIcon,
                     contentDescription = stringResource(R.string.cd_replay_skip),
                     tooltipText = stringResource(R.string.tooltip_replay_format, skipSeconds),
+                    enabled = playback.canSeek,
                     onClick = onSkipBack,
                     testTag = "center_skip_back_button"
                 )
@@ -330,6 +353,7 @@ fun PlayerControlsOverlay(
                     icon = forwardIcon,
                     contentDescription = stringResource(R.string.cd_forward_skip),
                     tooltipText = stringResource(R.string.tooltip_forward_format, skipSeconds),
+                    enabled = playback.canSeek,
                     onClick = onSkipForward,
                     testTag = "center_skip_forward_button"
                 )
@@ -368,54 +392,17 @@ fun PlayerControlsOverlay(
                         .widthIn(max = 1040.dp)
                         .hoverObserver(onHoverControlsChanged)
                 ) {
-                    // Timeline row: Elapsed — Seek bar — Total / Remaining (tappable)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm)
-                    ) {
-                        Text(
-                            text = formatTimecode(playback.positionMs),
-                            style = VesperTheme.timecodeStyle.copy(shadow = OverlayTextShadow),
-                            color = OverlayForeground,
-                            modifier = Modifier.testTag("current_time_label")
-                        )
-
-                        CinematicSeekBar(
-                            positionMs = playback.positionMs,
-                            bufferedPositionMs = playback.bufferedPositionMs,
-                            durationMs = playback.durationMs,
-                            enabled = playback.canSeek,
-                            onSeek = onSeek,
-                            onScrubbingChanged = onScrubbingChanged,
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        val remainingMs = (playback.durationMs - playback.positionMs).coerceAtLeast(0L)
-                        val durationDisplay = if (showRemainingTime && playback.durationMs > 0L) {
-                            "-${formatTimecode(remainingMs)}"
-                        } else {
-                            formatTimecode(playback.durationMs)
-                        }
-                        val toggleTimeCd = stringResource(R.string.cd_toggle_remaining_time)
-
-                        Box(
-                            contentAlignment = Alignment.CenterEnd,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(8.dp))
-                                .semantics { contentDescription = toggleTimeCd }
-                                .clickable(role = Role.Button, onClick = onToggleRemainingTime)
-                                .padding(horizontal = 4.dp, vertical = 4.dp)
-                                .testTag("total_duration_label")
-                        ) {
-                            Text(
-                                text = durationDisplay,
-                                style = VesperTheme.timecodeStyle.copy(shadow = OverlayTextShadow),
-                                color = OverlaySecondary
-                            )
-                        }
-                    }
+                    // Timeline row isolated to its own composable scope so 250ms ticks
+                    // ONLY redraw the seek bar & timecodes (zero overlay/surface recomposition)
+                    PlayerTimelineRow(
+                        progressFlow = effectiveProgressFlow,
+                        isLiveStream = playback.isLiveStream,
+                        canSeek = playback.canSeek,
+                        showRemainingTime = showRemainingTime,
+                        onSeek = onSeek,
+                        onScrubbingChanged = onScrubbingChanged,
+                        onToggleRemainingTime = onToggleRemainingTime
+                    )
 
                     // Action row: Speed chip (+ Volume on wide) | Aspect Ratio (1-tap cycle), Lock, Rotate, PiP, Fullscreen
                     Row(
@@ -504,6 +491,98 @@ fun PlayerControlsOverlay(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerTimelineRow(
+    progressFlow: StateFlow<PlaybackProgress>,
+    isLiveStream: Boolean,
+    canSeek: Boolean,
+    showRemainingTime: Boolean,
+    onSeek: (Long) -> Unit,
+    onScrubbingChanged: (Boolean) -> Unit,
+    onToggleRemainingTime: () -> Unit
+) {
+    val spacing = VesperTheme.spacing
+    val progress by progressFlow.collectAsStateWithLifecycle()
+    val durationMs = progress.durationMs
+    val positionMs = progress.positionMs
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+    ) {
+        if (isLiveStream) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.testTag("live_stream_badge")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFF4D4F))
+                )
+                Text(
+                    text = stringResource(R.string.live_badge),
+                    style = MaterialTheme.typography.labelMedium.copy(shadow = OverlayTextShadow),
+                    color = OverlayForeground
+                )
+            }
+        } else {
+            Text(
+                text = formatTimecode(positionMs),
+                style = VesperTheme.timecodeStyle.copy(shadow = OverlayTextShadow),
+                color = OverlayForeground,
+                modifier = Modifier.testTag("current_time_label")
+            )
+        }
+
+        CinematicSeekBar(
+            positionMs = positionMs,
+            bufferedPositionMs = progress.bufferedPositionMs,
+            durationMs = durationMs,
+            enabled = canSeek && !isLiveStream,
+            isLiveStream = isLiveStream,
+            onSeek = onSeek,
+            onScrubbingChanged = onScrubbingChanged,
+            modifier = Modifier.weight(1f)
+        )
+
+        if (!isLiveStream) {
+            val hasDuration = durationMs > 0L
+            val remainingMs = (durationMs - positionMs).coerceAtLeast(0L)
+            val durationDisplay = when {
+                !hasDuration -> stringResource(R.string.unknown_timecode)
+                showRemainingTime -> "-${formatTimecode(remainingMs)}"
+                else -> formatTimecode(durationMs)
+            }
+            val toggleTimeCd = stringResource(R.string.cd_toggle_remaining_time)
+
+            Box(
+                contentAlignment = Alignment.CenterEnd,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(8.dp))
+                    .semantics { contentDescription = toggleTimeCd }
+                    .clickable(
+                        enabled = hasDuration,
+                        role = Role.Button,
+                        onClick = onToggleRemainingTime
+                    )
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .testTag("total_duration_label")
+            ) {
+                Text(
+                    text = durationDisplay,
+                    style = VesperTheme.timecodeStyle.copy(shadow = OverlayTextShadow),
+                    color = OverlaySecondary
+                )
             }
         }
     }

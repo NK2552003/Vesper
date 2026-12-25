@@ -87,7 +87,6 @@ import com.example.ui.components.VesperMiniPlayerBar
 import com.example.ui.components.rememberVesperBackdropState
 import com.example.ui.components.vesperBackdropSource
 import com.example.ui.screens.AboutScreen
-import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.NetworkScreen
 import com.example.ui.screens.NowPlayingAudioScreen
 import com.example.ui.screens.PlayerScreen
@@ -434,22 +433,6 @@ private fun VesperAppRoot(
         }
     }
 
-    val openLibraryFolderLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { treeUri: Uri? ->
-        if (treeUri != null) {
-            try {
-                activity.contentResolver.takePersistableUriPermission(
-                    treeUri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: SecurityException) {
-                // Best-effort persistable tree grant
-            }
-            viewModel.addLibraryFolder(treeUri)
-        }
-    }
-
     val openSubtitleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { subtitleUri: Uri? ->
@@ -476,10 +459,6 @@ private fun VesperAppRoot(
         openFolderLauncher.launch(null)
     }
 
-    val launchAddLibraryFolder: () -> Unit = {
-        openLibraryFolderLauncher.launch(null)
-    }
-
     val launchOpenSubtitle: () -> Unit = {
         openSubtitleLauncher.launch(arrayOf("*/*"))
     }
@@ -500,8 +479,10 @@ private fun VesperAppRoot(
         }
     }
 
-    // Keep screen awake during active video playback
-    val keepScreenOn = uiState.playback.isPlaying && uiState.playback.mediaKind != MediaKind.AUDIO
+    // Keep screen awake ONLY during active visible video playback
+    val keepScreenOn = uiState.playback.isPlaying &&
+        uiState.playback.mediaKind != MediaKind.AUDIO &&
+        !uiState.overlay.isPlayerMinimized
     DisposableEffect(keepScreenOn) {
         if (keepScreenOn) {
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -600,7 +581,6 @@ private fun VesperAppRoot(
     val onContextualOrbClick: () -> Unit = {
         when (uiState.overlay.activeDockTab) {
             VesperDockTab.HOME -> launchOpenFiles(false)
-            VesperDockTab.LIBRARY -> launchAddLibraryFolder()
             VesperDockTab.NETWORK -> launchOpenFiles(false)
             VesperDockTab.SETTINGS -> launchOpenFiles(false)
         }
@@ -713,7 +693,6 @@ private fun VesperAppRoot(
                                     isScanningLibrary = uiState.library.isScanning,
                                     themeMode = uiState.preferences.themeMode,
                                     onOpenFilesClick = { launchOpenFiles(false) },
-                                    onAddFolderClick = launchAddLibraryFolder,
                                     onAutoScanStorageClick = requestAutoScanStorage,
                                     onRescanFoldersClick = viewModel::rescanLibrary,
                                     onOpenFolderClick = viewModel::openFolderFromHome,
@@ -721,43 +700,26 @@ private fun VesperAppRoot(
                                     onRemoveRecentClick = viewModel::removeRecentItem,
                                     onClearRecentsClick = viewModel::clearRecentHistory,
                                     onCycleThemeClick = viewModel::cycleThemeMode,
+                                    selectedFolderUri = uiState.library.selectedFolderUri,
+                                    viewMode = uiState.library.viewMode,
+                                    searchQuery = uiState.library.searchQuery,
+                                    qualityFilter = uiState.library.qualityFilter,
+                                    sortOrder = uiState.library.sortOrder,
+                                    scanProgress = uiState.library.scanProgress,
+                                    onSelectFolder = viewModel::selectLibraryFolder,
+                                    onToggleViewMode = viewModel::toggleLibraryViewMode,
+                                    onSearchQueryChange = viewModel::setLibrarySearchQuery,
+                                    onQualityFilterChange = viewModel::setLibraryQualityFilter,
+                                    onSortOrderChange = viewModel::setLibrarySortOrder,
+                                    onPlayLibraryItem = viewModel::playLibraryItem,
+                                    onAddToPlaylist = viewModel::addLibraryItemToPlaylist,
+                                    onDeleteMediaItem = viewModel::deleteLibraryMediaItem,
                                     thumbnailPathsByUri = thumbnailPathsByUri,
                                     statusMessage = uiState.library.statusMessage,
                                     onDismissStatus = viewModel::dismissLibraryStatus,
                                     hasLeftSidebar = useLeftSidebar,
-                                    hasMiniPlayer = showMiniPlayer
-                                )
-
-                                VesperDockTab.LIBRARY -> LibraryScreen(
-                                    folders = uiState.library.folders,
-                                    mediaItems = uiState.library.mediaItems,
-                                    activeTab = uiState.library.activeTab,
-                                    viewMode = uiState.library.viewMode,
-                                    selectedFolderUri = uiState.library.selectedFolderUri,
-                                    searchQuery = uiState.library.searchQuery,
-                                    qualityFilter = uiState.library.qualityFilter,
-                                    sortOrder = uiState.library.sortOrder,
-                                    isScanning = uiState.library.isScanning,
-                                    scanProgress = uiState.library.scanProgress,
-                                    errorMessage = uiState.library.errorMessage,
-                                    statusMessage = uiState.library.statusMessage,
-                                    onTabChange = viewModel::setLibraryTab,
-                                    onToggleViewMode = viewModel::toggleLibraryViewMode,
-                                    onSelectFolder = viewModel::selectLibraryFolder,
-                                    onSearchQueryChange = viewModel::setLibrarySearchQuery,
-                                    onQualityFilterChange = viewModel::setLibraryQualityFilter,
-                                    onSortOrderChange = viewModel::setLibrarySortOrder,
-                                    onAddFolderClick = launchAddLibraryFolder,
-                                    onAutoScanStorageClick = requestAutoScanStorage,
-                                    onRemoveFolderClick = viewModel::removeLibraryFolder,
-                                    onRescanClick = viewModel::rescanLibrary,
-                                    onPlayLibraryItem = viewModel::playLibraryItem,
-                                    onAddToPlaylist = viewModel::addLibraryItemToPlaylist,
-                                    onDeleteMediaItem = viewModel::deleteLibraryMediaItem,
-                                    onDismissStatus = viewModel::dismissLibraryStatus,
-                                    hasLeftSidebar = useLeftSidebar,
                                     hasMiniPlayer = showMiniPlayer,
-                                    isActivePage = uiState.overlay.activeDockTab == VesperDockTab.LIBRARY
+                                    isActivePage = uiState.overlay.activeDockTab == VesperDockTab.HOME
                                 )
 
                                 VesperDockTab.NETWORK -> NetworkScreen(
@@ -865,7 +827,8 @@ private fun VesperAppRoot(
                             onSelectSleepTimer = viewModel::setSleepTimer,
                             onSetAbPointA = viewModel::setAbRepeatPointA,
                             onSetAbPointB = viewModel::setAbRepeatPointB,
-                            onClearAbRepeat = viewModel::clearAbRepeat
+                            onClearAbRepeat = viewModel::clearAbRepeat,
+                            progressFlow = viewModel.playbackProgress
                         )
 
                         AppRootRoute.PLAYER -> PlayerScreen(
@@ -947,7 +910,8 @@ private fun VesperAppRoot(
                             onClearAbRepeat = viewModel::clearAbRepeat,
                             onSurfaceTap = viewModel::onVideoSurfaceTap,
                             onPointerMovement = viewModel::onPointerMovement,
-                            onHoverControlsChanged = viewModel::onControlsHoverChanged
+                            onHoverControlsChanged = viewModel::onControlsHoverChanged,
+                            progressFlow = viewModel.playbackProgress
                         )
                     }
                 }
@@ -974,6 +938,7 @@ private fun VesperAppRoot(
                             onNextTrack = viewModel::nextTrack,
                             onClose = viewModel::closeMedia,
                             backdropState = shellBackdropState,
+                            progressFlow = viewModel.playbackProgress,
                             modifier = Modifier
                                 .padding(horizontal = VesperTheme.spacing.screenMargin)
                                 .then(
@@ -1006,7 +971,7 @@ private fun VesperAppRoot(
             }
         }
 
-        // First-run permissions & two-option setup (Auto Scan Storage vs Choose Folder — shown once on fresh install)
+        // First-run permissions & Auto Scan setup (shown once on fresh install)
         val showFirstRunOnboarding = uiState.preferencesLoaded &&
             !uiState.preferences.hasCompletedOnboarding &&
             uiState.library.folders.isEmpty() &&
@@ -1023,10 +988,6 @@ private fun VesperAppRoot(
                     }
                 },
                 onAutoScanStorage = requestAutoScanStorage,
-                onChooseFolder = {
-                    viewModel.completeOnboarding()
-                    launchAddLibraryFolder()
-                },
                 onDismiss = viewModel::completeOnboarding
             )
         }
