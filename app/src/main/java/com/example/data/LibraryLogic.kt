@@ -86,6 +86,18 @@ object LibraryLogic {
                 }
             }
         }
+        if (item.folderTreeUri.startsWith(LibraryRepository.STORAGE_BUCKET_PREFIX)) {
+            val relPath = item.folderTreeUri
+                .removePrefix(LibraryRepository.STORAGE_BUCKET_PREFIX)
+                .trim('/')
+            if (relPath.isNotBlank()) {
+                val folderName = relPath.substringAfterLast('/').ifBlank { rootFolderName }
+                val grandParent = relPath.substringBeforeLast('/', "")
+                    .substringAfterLast('/')
+                    .takeIf { it.isNotBlank() && !it.equals(folderName, ignoreCase = true) }
+                return Triple(item.folderTreeUri, folderName, grandParent)
+            }
+        }
         return Triple(item.folderTreeUri, rootFolderName, null)
     }
 

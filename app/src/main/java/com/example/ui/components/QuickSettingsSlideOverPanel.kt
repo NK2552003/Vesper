@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -37,14 +36,11 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -61,8 +57,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -76,24 +70,20 @@ import com.example.R
 import com.example.playback.EqualizerPreset
 import com.example.playback.EqualizerState
 import com.example.playback.PlaybackSnapshot
-import com.example.playback.PlaybackSpeedPresets
 import com.example.playback.SleepTimerOption
-import com.example.playback.formatSpeedLabel
 import com.example.playback.formatTimecode
 import com.example.ui.theme.VesperMotion
 import com.example.ui.theme.VesperTheme
 import kotlin.math.roundToInt
 
 /**
- * Screen 6 — Quick Settings Slide-Over Panel:
- * Slides smoothly over the right edge of the Player with frosted glass surface, exposing:
- * 1. Playback speed (0.25x – 2.0x)
- * 2. Subtitle delay (-5.0s to +5.0s)
- * 3. Audio delay (-2000ms to +2000ms)
- * 4. 5-band Audio Equalizer + presets
- * 5. Sleep timer (with smooth 10s volume fade-out & End of Track)
- * 6. A–B Repeat loop markers
- * Plus compact Open Files / Stop Playback session footer.
+ * Quick Settings Slide-Over Panel:
+ * Clean M3 side sheet exposing advanced playback tuning without duplicating main bar controls:
+ * 1. Subtitle delay (-5.0s to +5.0s)
+ * 2. Audio delay (-2000ms to +2000ms)
+ * 3. 5-band Audio Equalizer + presets
+ * 4. Sleep timer (with smooth 10s volume fade-out & End of Track)
+ * 5. A–B Repeat loop markers
  */
 @Composable
 fun QuickSettingsSlideOverPanel(
@@ -101,7 +91,6 @@ fun QuickSettingsSlideOverPanel(
     playback: PlaybackSnapshot,
     isFullscreen: Boolean,
     onDismiss: () -> Unit,
-    onSelectSpeed: (Float) -> Unit,
     onSubtitleDelayChange: (Long) -> Unit,
     onAudioDelayChange: (Long) -> Unit,
     onEqualizerEnabledChange: (Boolean) -> Unit,
@@ -111,7 +100,6 @@ fun QuickSettingsSlideOverPanel(
     onSetAbPointA: () -> Unit,
     onSetAbPointB: () -> Unit,
     onClearAbRepeat: () -> Unit,
-    onOpenFiles: () -> Unit,
     onStopPlayback: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -161,20 +149,9 @@ fun QuickSettingsSlideOverPanel(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(panelShape)
+                    .background(colors.panel.copy(alpha = 0.95f))
                     .testTag("quick_settings_panel")
             ) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .then(
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                Modifier.blur(28.dp, BlurredEdgeTreatment.Rectangle)
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .background(colors.panelTranslucent)
-                )
 
                 Column(
                     modifier = Modifier
@@ -214,38 +191,7 @@ fun QuickSettingsSlideOverPanel(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(spacing.md)
                     ) {
-                        // 1. Playback Speed
-                        QuickSettingsSectionCard(
-                            icon = Icons.Rounded.Speed,
-                            title = stringResource(R.string.speed_title),
-                            trailing = {
-                                Text(
-                                    text = stringResource(R.string.speed_format, formatSpeedLabel(playback.playbackSpeed)),
-                                    style = VesperTheme.timecodeStyle,
-                                    color = colors.accent
-                                )
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                PlaybackSpeedPresets.forEach { preset ->
-                                    val selected = kotlin.math.abs(playback.playbackSpeed - preset) < 0.01f
-                                    QuickChoicePill(
-                                        label = stringResource(R.string.speed_format, formatSpeedLabel(preset)),
-                                        selected = selected,
-                                        onClick = { onSelectSpeed(preset) },
-                                        testTag = "qs_speed_${formatSpeedLabel(preset)}"
-                                    )
-                                }
-                            }
-                        }
-
-                        // 2. Subtitle Delay (-5.0s to +5.0s, 100ms steps)
+                        // 1. Subtitle Delay (-5.0s to +5.0s, 100ms steps)
                         QuickSettingsSectionCard(
                             icon = Icons.Rounded.Subtitles,
                             title = stringResource(R.string.qs_subtitle_delay),
@@ -529,61 +475,31 @@ fun QuickSettingsSlideOverPanel(
                             }
                         }
 
-                        // Compact session actions footer (zero duplicate dropdowns)
-                        Row(
+                        // Compact stop playback action
+                        FilledTonalButton(
+                            onClick = {
+                                onDismiss()
+                                onStopPlayback()
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = colors.panelElevated,
+                                contentColor = colors.textPrimary
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = spacing.xs, bottom = spacing.md),
-                            horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+                                .padding(top = spacing.xs, bottom = spacing.md)
+                                .heightIn(min = 48.dp)
+                                .testTag("qs_stop_playback_button")
                         ) {
-                            Button(
-                                onClick = {
-                                    onDismiss()
-                                    onOpenFiles()
-                                },
-                                shape = RoundedCornerShape(999.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.accent,
-                                    contentColor = colors.onAccent
-                                ),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("qs_open_files_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FolderOpen,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(text = stringResource(R.string.action_open_file), style = MaterialTheme.typography.labelLarge)
-                            }
-
-                            FilledTonalButton(
-                                onClick = {
-                                    onDismiss()
-                                    onStopPlayback()
-                                },
-                                shape = RoundedCornerShape(999.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = colors.panelElevated,
-                                    contentColor = colors.textPrimary
-                                ),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("qs_stop_playback_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Stop,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(text = stringResource(R.string.tooltip_stop), style = MaterialTheme.typography.labelLarge)
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Stop,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = stringResource(R.string.more_stop_playback), style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }

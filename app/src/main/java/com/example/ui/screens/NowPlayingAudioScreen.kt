@@ -56,7 +56,6 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -92,7 +91,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.LibraryRepository
-import com.example.playback.AspectRatioMode
 import com.example.playback.EqualizerPreset
 import com.example.playback.MediaTrackOption
 import com.example.playback.PlaybackSnapshot
@@ -137,7 +135,6 @@ fun NowPlayingAudioScreen(
     onToggleRemainingTime: () -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
-    onOpenFiles: () -> Unit,
     onAppendFiles: () -> Unit,
     onAppendFolder: () -> Unit,
     onTogglePlaylist: () -> Unit,
@@ -154,7 +151,6 @@ fun NowPlayingAudioScreen(
     onSubtitleColorChange: (SubtitleColorOption) -> Unit,
     onSelectAudioTrack: (MediaTrackOption) -> Unit,
     onSelectSpeed: (Float) -> Unit,
-    onSelectAspectRatio: (AspectRatioMode) -> Unit,
     onToggleQuickSettings: () -> Unit,
     onDismissQuickSettings: () -> Unit,
     onSubtitleDelayChange: (Long) -> Unit,
@@ -219,14 +215,12 @@ fun NowPlayingAudioScreen(
                         .padding(horizontal = if (isWideLayout) spacing.xl else spacing.lg),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Top Bar: Minimize chevron, header/queue counter, Playlist, Quick Settings, Info
+                    // Top Bar: Minimize chevron, header/queue counter, Playlist, Info
                     NowPlayingTopBar(
                         playback = playback,
                         isPlaylistVisible = overlay.isPlaylistVisible,
-                        isQuickSettingsVisible = overlay.isQuickSettingsVisible,
                         onMinimize = onMinimize,
                         onTogglePlaylist = onTogglePlaylist,
-                        onToggleQuickSettings = onToggleQuickSettings,
                         onOpenInfo = { onOpenSheet(ActivePlayerSheet.VIDEO_INFO) }
                     )
 
@@ -342,13 +336,12 @@ fun NowPlayingAudioScreen(
                     }
                 }
 
-                // Quick Settings Slide-Over Panel (EQ, Sleep Timer, Audio Delay, Speed, A-B Repeat)
+                // Quick Settings Slide-Over Panel (EQ, Sleep Timer, Audio Delay, A-B Repeat)
                 QuickSettingsSlideOverPanel(
                     visible = overlay.isQuickSettingsVisible,
                     playback = playback,
                     isFullscreen = false,
                     onDismiss = onDismissQuickSettings,
-                    onSelectSpeed = onSelectSpeed,
                     onSubtitleDelayChange = onSubtitleDelayChange,
                     onAudioDelayChange = onAudioDelayChange,
                     onEqualizerEnabledChange = onEqualizerEnabledChange,
@@ -358,7 +351,6 @@ fun NowPlayingAudioScreen(
                     onSetAbPointA = onSetAbPointA,
                     onSetAbPointB = onSetAbPointB,
                     onClearAbRepeat = onClearAbRepeat,
-                    onOpenFiles = onOpenFiles,
                     onStopPlayback = onStop
                 )
 
@@ -381,8 +373,7 @@ fun NowPlayingAudioScreen(
                         onSubtitleSizeChange = onSubtitleSizeChange,
                         onSubtitleColorChange = onSubtitleColorChange,
                         onSelectAudioTrack = onSelectAudioTrack,
-                        onSelectSpeed = onSelectSpeed,
-                        onSelectAspectRatio = onSelectAspectRatio
+                        onSelectSpeed = onSelectSpeed
                     )
                 }
             }
@@ -447,8 +438,7 @@ fun NowPlayingAudioScreen(
                 onSubtitleSizeChange = onSubtitleSizeChange,
                 onSubtitleColorChange = onSubtitleColorChange,
                 onSelectAudioTrack = onSelectAudioTrack,
-                onSelectSpeed = onSelectSpeed,
-                onSelectAspectRatio = onSelectAspectRatio
+                onSelectSpeed = onSelectSpeed
             )
         }
     }
@@ -458,10 +448,8 @@ fun NowPlayingAudioScreen(
 private fun NowPlayingTopBar(
     playback: PlaybackSnapshot,
     isPlaylistVisible: Boolean,
-    isQuickSettingsVisible: Boolean,
     onMinimize: () -> Unit,
     onTogglePlaylist: () -> Unit,
-    onToggleQuickSettings: () -> Unit,
     onOpenInfo: () -> Unit
 ) {
     val colors = VesperTheme.colors
@@ -514,14 +502,6 @@ private fun NowPlayingTopBar(
                 tint = if (isPlaylistVisible) colors.accent else colors.textSecondary,
                 onClick = onTogglePlaylist,
                 testTag = "now_playing_playlist_button"
-            )
-            VesperIconButtonWithTooltip(
-                icon = Icons.Rounded.Tune,
-                contentDescription = stringResource(R.string.cd_quick_settings),
-                tooltipText = stringResource(R.string.quick_settings_title),
-                tint = if (isQuickSettingsVisible) colors.accent else colors.textSecondary,
-                onClick = onToggleQuickSettings,
-                testTag = "now_playing_quick_settings_button"
             )
             VesperIconButtonWithTooltip(
                 icon = Icons.Rounded.Info,

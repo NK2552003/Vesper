@@ -260,6 +260,23 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun requiredMediaPermissions(): Array<String> {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        arrayOf(
+            Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.READ_MEDIA_AUDIO
+        )
+    } else {
+        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+}
+
+private fun hasMediaReadPermission(context: android.content.Context): Boolean {
+    return requiredMediaPermissions().any { perm ->
+        ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VesperAppRoot(
@@ -293,6 +310,26 @@ private fun VesperAppRoot(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         notificationsGranted = granted
+    }
+
+    // Full internal storage media read permission (API 33+: READ_MEDIA_VIDEO + READ_MEDIA_AUDIO, API <= 32: READ_EXTERNAL_STORAGE)
+    val mediaPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (results.values.any { it }) {
+            viewModel.autoScanStorage()
+        } else {
+            viewModel.onMediaPermissionDenied()
+        }
+    }
+
+    val requestAutoScanStorage: () -> Unit = {
+        viewModel.completeOnboarding()
+        if (hasMediaReadPermission(activity)) {
+            viewModel.autoScanStorage()
+        } else {
+            mediaPermissionsLauncher.launch(requiredMediaPermissions())
+        }
     }
 
     LaunchedEffect(uiState.playback.isPlaying, uiState.preferences.backgroundAudioEnabled) {
@@ -677,7 +714,7 @@ private fun VesperAppRoot(
                                     themeMode = uiState.preferences.themeMode,
                                     onOpenFilesClick = { launchOpenFiles(false) },
                                     onAddFolderClick = launchAddLibraryFolder,
-                                    onAutoScanStorageClick = viewModel::autoScanStorage,
+                                    onAutoScanStorageClick = requestAutoScanStorage,
                                     onRescanFoldersClick = viewModel::rescanLibrary,
                                     onOpenFolderClick = viewModel::openFolderFromHome,
                                     onOpenRecentClick = viewModel::openRecentItem,
@@ -711,7 +748,7 @@ private fun VesperAppRoot(
                                     onQualityFilterChange = viewModel::setLibraryQualityFilter,
                                     onSortOrderChange = viewModel::setLibrarySortOrder,
                                     onAddFolderClick = launchAddLibraryFolder,
-                                    onAutoScanStorageClick = viewModel::autoScanStorage,
+                                    onAutoScanStorageClick = requestAutoScanStorage,
                                     onRemoveFolderClick = viewModel::removeLibraryFolder,
                                     onRescanClick = viewModel::rescanLibrary,
                                     onPlayLibraryItem = viewModel::playLibraryItem,
@@ -802,7 +839,6 @@ private fun VesperAppRoot(
                             onToggleRemainingTime = viewModel::toggleRemainingTimeDisplay,
                             onToggleShuffle = viewModel::toggleShuffle,
                             onCycleRepeat = viewModel::cycleRepeatMode,
-                            onOpenFiles = { launchOpenFiles(false) },
                             onAppendFiles = { launchOpenFiles(true) },
                             onAppendFolder = { launchOpenFolder(true) },
                             onTogglePlaylist = viewModel::togglePlaylist,
@@ -819,7 +855,6 @@ private fun VesperAppRoot(
                             onSubtitleColorChange = viewModel::setSubtitleColor,
                             onSelectAudioTrack = viewModel::selectAudioTrack,
                             onSelectSpeed = viewModel::setPlaybackSpeed,
-                            onSelectAspectRatio = viewModel::setAspectRatioMode,
                             onToggleQuickSettings = viewModel::toggleQuickSettings,
                             onDismissQuickSettings = viewModel::dismissQuickSettings,
                             onSubtitleDelayChange = viewModel::setSubtitleDelayMs,
@@ -898,7 +933,7 @@ private fun VesperAppRoot(
                             onSubtitleColorChange = viewModel::setSubtitleColor,
                             onSelectAudioTrack = viewModel::selectAudioTrack,
                             onSelectSpeed = viewModel::setPlaybackSpeed,
-                            onSelectAspectRatio = viewModel::setAspectRatioMode,
+                            onCycleAspectRatio = viewModel::cycleAspectRatioMode,
                             onToggleQuickSettings = viewModel::toggleQuickSettings,
                             onDismissQuickSettings = viewModel::dismissQuickSettings,
                             onSubtitleDelayChange = viewModel::setSubtitleDelayMs,
@@ -987,7 +1022,7 @@ private fun VesperAppRoot(
                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                 },
-                onAutoScanStorage = viewModel::autoScanStorage,
+                onAutoScanStorage = requestAutoScanStorage,
                 onChooseFolder = {
                     viewModel.completeOnboarding()
                     launchAddLibraryFolder()

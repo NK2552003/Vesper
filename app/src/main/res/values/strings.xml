@@ -220,7 +220,7 @@
     <string name="library_filter_hd">HD</string>
     <string name="library_filter_long">Long</string>
     <string name="library_empty_title">Your local media library</string>
-    <string name="library_empty_body">Choose folders to scan videos and music with cached thumbnails, instant search, and sorting.</string>
+    <string name="library_empty_body">Auto-scan internal storage to discover all videos and music with thumbnails, instant search, and sorting.</string>
     <string name="library_empty_videos_title">No videos indexed yet</string>
     <string name="library_empty_audio_title">No audio tracks indexed yet</string>
     <string name="library_add_folder">Add Library Folder</string>
@@ -273,7 +273,7 @@
     <string name="tooltip_list_view">List view</string>
 
     <string name="home_folders_title">Folders</string>
-    <string name="home_folders_empty_body">Choose your media folders once — Vesper automatically scans subfolders and keeps them organized here.</string>
+    <string name="home_folders_empty_body">Scan your device storage to automatically find all videos and audio organized by folder.</string>
     <string name="home_folder_item_count_format">%1$d items</string>
     <string name="cd_rotate_screen">Rotate screen orientation</string>
     <string name="cd_more_options">More playback options</string>
@@ -321,9 +321,9 @@
 
     <!-- First-Run Permissions & Auto-Scan Onboarding -->
     <string name="onboarding_title">Set up your media library</string>
-    <string name="onboarding_subtitle">Auto-scan device storage immediately or choose specific folders — Vesper organizes every video and song folder-wise.</string>
-    <string name="onboarding_folder_title">Whole Storage &amp; Folders</string>
-    <string name="onboarding_folder_desc">Run Auto Scan to discover accessible media across storage, or Choose Folder to add directories like Movies, Downloads, or SD cards.</string>
+    <string name="onboarding_subtitle">Allow media access to automatically scan all videos and music on your device — no folder picking required.</string>
+    <string name="onboarding_folder_title">Internal Storage Scan</string>
+    <string name="onboarding_folder_desc">Automatically finds all videos and audio across your device and organizes them by folder.</string>
     <string name="onboarding_notifications_title">Playback Controls</string>
     <string name="onboarding_notifications_desc">Enable lock screen and notification bar controls for background audio playback.</string>
     <string name="onboarding_notifications_enabled">Enabled</string>
@@ -333,7 +333,8 @@
     <string name="onboarding_grant_and_scan">Auto Scan Storage</string>
     <string name="onboarding_skip">Not Now</string>
     <string name="auto_scan_found_format">Found %1$d media items across %2$d folders</string>
-    <string name="auto_scan_scoped_notice">Android scoped storage hides external folders until selected. Use Choose Folder to add Movies, Downloads, or Music.</string>
+    <string name="auto_scan_scoped_notice">Media access is needed to scan internal storage automatically. Grant permission or use Choose Folder.</string>
+    <string name="auto_scan_permission_denied">Media permission denied. Allow Videos &amp; Audio access in Settings or use Choose Folder.</string>
 
     <!-- Screen 7 — Adaptive Track Sheets (Subtitles color/size, Audio, Video Info) -->
     <string name="track_tab_subtitles">Subtitles</string>

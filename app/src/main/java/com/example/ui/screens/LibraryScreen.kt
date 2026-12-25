@@ -54,7 +54,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
@@ -109,7 +108,6 @@ import com.example.data.LibraryViewMode
 import com.example.playback.MediaKind
 import com.example.playback.formatTimecode
 import com.example.ui.components.LibraryDeleteDialog
-import com.example.ui.components.LibraryFoldersSheet
 import com.example.ui.components.LibraryItemActionSheet
 import com.example.ui.components.LibraryMediaDetailsSheet
 import com.example.ui.components.LibrarySortSheet
@@ -168,7 +166,6 @@ fun LibraryScreen(
     val spacing = VesperTheme.spacing
 
     var showSortSheet by remember { mutableStateOf(false) }
-    var showFoldersSheet by remember { mutableStateOf(false) }
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
     var contextItem by remember { mutableStateOf<LibraryMediaEntity?>(null) }
     var detailsItem by remember { mutableStateOf<LibraryMediaEntity?>(null) }
@@ -691,14 +688,6 @@ fun LibraryScreen(
                         onClick = { showSortSheet = true },
                         testTag = "library_sort_button"
                     )
-
-                    VesperIconButtonWithTooltip(
-                        icon = Icons.Rounded.FolderCopy,
-                        contentDescription = stringResource(R.string.cd_manage_folders),
-                        tooltipText = stringResource(R.string.tooltip_folders),
-                        onClick = { showFoldersSheet = true },
-                        testTag = "library_folders_button"
-                    )
                 }
             },
             expandedContent = {
@@ -772,18 +761,6 @@ fun LibraryScreen(
                 showSortSheet = false
             },
             onDismiss = { showSortSheet = false }
-        )
-    }
-
-    if (showFoldersSheet) {
-        LibraryFoldersSheet(
-            folders = folders,
-            onAddFolder = {
-                showFoldersSheet = false
-                onAddFolderClick()
-            },
-            onRemoveFolder = onRemoveFolderClick,
-            onDismiss = { showFoldersSheet = false }
         )
     }
 

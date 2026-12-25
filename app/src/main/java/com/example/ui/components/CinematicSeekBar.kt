@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -187,7 +188,7 @@ fun CinematicSeekBar(
                 modifier = Modifier
                     .offset { IntOffset(clampedX.roundToInt(), yOffsetPx) }
                     .background(
-                        color = colors.panelElevated,
+                        color = Color(0xB8000000),
                         shape = RoundedCornerShape(10.dp)
                     )
                     .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -195,7 +196,7 @@ fun CinematicSeekBar(
                 Text(
                     text = formatTimecode(previewTimeMs),
                     style = VesperTheme.timecodeStyle,
-                    color = colors.textPrimary
+                    color = Color.White
                 )
             }
         }
@@ -210,7 +211,7 @@ fun CinematicSeekBar(
             val corner = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f)
 
             drawRoundRect(
-                color = colors.trackBackground,
+                color = Color.White.copy(alpha = 0.28f),
                 topLeft = Offset(0f, trackTop),
                 size = Size(size.width, trackHeightPx),
                 cornerRadius = corner
@@ -218,7 +219,7 @@ fun CinematicSeekBar(
 
             if (bufferedFraction > 0f) {
                 drawRoundRect(
-                    color = colors.trackBuffered,
+                    color = Color.White.copy(alpha = 0.52f),
                     topLeft = Offset(0f, trackTop),
                     size = Size(size.width * bufferedFraction, trackHeightPx),
                     cornerRadius = corner

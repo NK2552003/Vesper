@@ -52,6 +52,7 @@ sealed interface GestureHudState {
     data class Volume(val percent: Int, val isMuted: Boolean) : GestureHudState
     data class Seek(val targetMs: Long, val deltaSeconds: Int) : GestureHudState
     data class Zoom(val scale: Float) : GestureHudState
+    data class AspectRatio(val mode: AspectRatioMode) : GestureHudState
 }
 
 val PlaybackSpeedPresets: List<Float> = listOf(

@@ -8,8 +8,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -69,7 +67,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
@@ -84,8 +81,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -107,13 +105,23 @@ import com.example.playback.formatTimecode
 import com.example.ui.theme.VesperMotion
 import com.example.ui.theme.VesperTheme
 
+private val OverlayForeground = Color.White
+private val OverlaySecondary = Color(0xD9FFFFFF)
+private val OverlayDisabled = Color(0x66FFFFFF)
+private val OverlayTextShadow = Shadow(
+    color = Color(0xCC000000),
+    offset = Offset(0f, 1.5f),
+    blurRadius = 6f
+)
+
 /**
- * Screen 5 — Player Controls Overlay:
- * - Top bar: Back, Title (+ quality badge), Playlist, Subtitles, Audio, and More menu
- * - Center: Large Play/Pause with Skip Back / Forward (and Prev/Next when playlist > 1)
- * - Bottom bar: Seek bar with preview time, Elapsed / tappable Remaining time,
- *   Speed chip, Aspect Ratio, Lock, Rotate, PiP, and Fullscreen (plus desktop Volume slider)
- * Zero duplicate controls, zero heavy borders, zero gradients, >= 48.dp touch targets everywhere.
+ * Clean transparent VLC-style Player Controls Overlay:
+ * - Zero opaque boxes, zero dark bars, zero solid circles obstructing the video
+ * - Crisp white icons and shadowed typography directly over the video frame
+ * - Top bar: Back, Title (+ subtle quality tag), Playlist, Subtitles, Audio, Quick Settings
+ * - Center: Clean transparent Play/Pause + Skip Back/Forward (+ Prev/Next when queued)
+ * - Bottom: Seek bar, Elapsed / Remaining time, Speed chip, 1-tap Aspect Ratio cycle,
+ *   Lock, Rotate, PiP, and Fullscreen (+ Volume slider on wide screens)
  */
 @Composable
 fun PlayerControlsOverlay(
@@ -168,145 +176,134 @@ fun PlayerControlsOverlay(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isCompact = maxWidth < 600.dp
 
-        // 1. Top floating bar: Back, Title (+ quality badge), Playlist, Subtitles, Audio, More
+        // 1. Top bar — completely transparent over video
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(VesperMotion.StandardDurationMs)) +
-                slideInVertically(tween(VesperMotion.StandardDurationMs)) { -it / 3 },
-            exit = fadeOut(tween(VesperMotion.StandardDurationMs)) +
-                slideOutVertically(tween(VesperMotion.StandardDurationMs)) { -it / 3 },
+            enter = fadeIn(tween(VesperMotion.FastDurationMs)),
+            exit = fadeOut(tween(VesperMotion.FastDurationMs)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .then(if (!isFullscreen) Modifier.statusBarsPadding() else Modifier)
-                .padding(horizontal = spacing.md, vertical = spacing.sm)
+                .padding(horizontal = spacing.sm, vertical = spacing.xs)
         ) {
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                FrostedFloatingSurface(
-                    radius = 999.dp,
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 1040.dp)
                         .hoverObserver(onHoverControlsChanged)
+                        .padding(horizontal = spacing.xxs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                     ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.xs)
-                        ) {
-                            VesperIconButtonWithTooltip(
-                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.cd_close_media),
-                                tooltipText = stringResource(R.string.action_back_home),
-                                onClick = onCloseMedia,
-                                testTag = "player_close_button"
-                            )
+                        VesperIconButtonWithTooltip(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.cd_close_media),
+                            tooltipText = stringResource(R.string.action_back_home),
+                            tint = OverlayForeground,
+                            onClick = onCloseMedia,
+                            testTag = "player_close_button"
+                        )
 
+                        Text(
+                            text = playback.title.ifBlank { stringResource(R.string.untitled_media) },
+                            style = MaterialTheme.typography.titleMedium.copy(shadow = OverlayTextShadow),
+                            color = OverlayForeground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+
+                        playback.videoQualityBadge?.let { badge ->
                             Text(
-                                text = playback.title.ifBlank { stringResource(R.string.untitled_media) },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary,
+                                text = badge,
+                                style = MaterialTheme.typography.labelSmall.copy(shadow = OverlayTextShadow),
+                                color = colors.accent,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-
-                            playback.videoQualityBadge?.let { badge ->
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(colors.accentContainer)
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                        .testTag("video_quality_badge")
-                                ) {
-                                    Text(
-                                        text = badge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.accent,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            VesperIconButtonWithTooltip(
-                                icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                                contentDescription = stringResource(R.string.cd_playlist),
-                                tooltipText = stringResource(R.string.tooltip_playlist),
-                                tint = if (isPlaylistVisible) colors.accent else colors.textPrimary,
-                                onClick = onTogglePlaylist,
-                                testTag = "player_playlist_button"
-                            )
-
-                            VesperIconButtonWithTooltip(
-                                icon = if (playback.subtitlesEnabled) Icons.Rounded.Subtitles else Icons.Rounded.SubtitlesOff,
-                                contentDescription = stringResource(R.string.cd_subtitles),
-                                tooltipText = stringResource(R.string.tooltip_subtitles),
-                                tint = if (playback.subtitlesEnabled && playback.subtitleTracks.any { it.isSelected }) {
-                                    colors.accent
-                                } else {
-                                    colors.textPrimary
-                                },
-                                onClick = onOpenSubtitles,
-                                testTag = "bar_subtitles_button"
-                            )
-
-                            VesperIconButtonWithTooltip(
-                                icon = Icons.Rounded.Audiotrack,
-                                contentDescription = stringResource(R.string.cd_audio_track),
-                                tooltipText = stringResource(R.string.tooltip_audio_tracks),
-                                onClick = onOpenAudioTracks,
-                                testTag = "bar_audio_tracks_button"
-                            )
-
-                            val hasActiveQuickTuning = isQuickSettingsVisible ||
-                                playback.subtitleDelayMs != 0L ||
-                                playback.audioDelayMs != 0L ||
-                                playback.equalizer.enabled ||
-                                playback.sleepTimerOption != SleepTimerOption.OFF ||
-                                playback.isAbRepeatLoopActive
-
-                            VesperIconButtonWithTooltip(
-                                icon = Icons.Rounded.Tune,
-                                contentDescription = stringResource(R.string.cd_quick_settings),
-                                tooltipText = stringResource(R.string.quick_settings_title),
-                                tint = if (hasActiveQuickTuning) colors.accent else colors.textPrimary,
-                                onClick = onOpenQuickSettings,
-                                testTag = "player_more_button"
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .testTag("video_quality_badge")
                             )
                         }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        VesperIconButtonWithTooltip(
+                            icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                            contentDescription = stringResource(R.string.cd_playlist),
+                            tooltipText = stringResource(R.string.tooltip_playlist),
+                            tint = if (isPlaylistVisible) colors.accent else OverlayForeground,
+                            onClick = onTogglePlaylist,
+                            testTag = "player_playlist_button"
+                        )
+
+                        VesperIconButtonWithTooltip(
+                            icon = if (playback.subtitlesEnabled) Icons.Rounded.Subtitles else Icons.Rounded.SubtitlesOff,
+                            contentDescription = stringResource(R.string.cd_subtitles),
+                            tooltipText = stringResource(R.string.tooltip_subtitles),
+                            tint = if (playback.subtitlesEnabled && playback.subtitleTracks.any { it.isSelected }) {
+                                colors.accent
+                            } else {
+                                OverlayForeground
+                            },
+                            onClick = onOpenSubtitles,
+                            testTag = "bar_subtitles_button"
+                        )
+
+                        VesperIconButtonWithTooltip(
+                            icon = Icons.Rounded.Audiotrack,
+                            contentDescription = stringResource(R.string.cd_audio_track),
+                            tooltipText = stringResource(R.string.tooltip_audio_tracks),
+                            tint = OverlayForeground,
+                            onClick = onOpenAudioTracks,
+                            testTag = "bar_audio_tracks_button"
+                        )
+
+                        val hasActiveQuickTuning = isQuickSettingsVisible ||
+                            playback.subtitleDelayMs != 0L ||
+                            playback.audioDelayMs != 0L ||
+                            playback.equalizer.enabled ||
+                            playback.sleepTimerOption != SleepTimerOption.OFF ||
+                            playback.isAbRepeatLoopActive
+
+                        VesperIconButtonWithTooltip(
+                            icon = Icons.Rounded.Tune,
+                            contentDescription = stringResource(R.string.cd_quick_settings),
+                            tooltipText = stringResource(R.string.quick_settings_title),
+                            tint = if (hasActiveQuickTuning) colors.accent else OverlayForeground,
+                            onClick = onOpenQuickSettings,
+                            testTag = "player_more_button"
+                        )
                     }
                 }
             }
         }
 
-        // 2. Center transport cluster: Prev (when queued), Skip Back, Play/Pause, Skip Forward, Next
+        // 2. Center transport cluster — transparent crisp white icons (no solid circles hindering video)
         AnimatedVisibility(
             visible = visible && playback.status != PlaybackStatus.LOADING && playback.status != PlaybackStatus.ERROR,
-            enter = fadeIn(tween(VesperMotion.StandardDurationMs)) +
-                scaleIn(tween(VesperMotion.StandardDurationMs), initialScale = 0.88f),
-            exit = fadeOut(tween(VesperMotion.StandardDurationMs)) +
-                scaleOut(tween(VesperMotion.StandardDurationMs), targetScale = 0.88f),
+            enter = fadeIn(tween(VesperMotion.FastDurationMs)) +
+                scaleIn(tween(VesperMotion.FastDurationMs), initialScale = 0.92f),
+            exit = fadeOut(tween(VesperMotion.FastDurationMs)) +
+                scaleOut(tween(VesperMotion.FastDurationMs), targetScale = 0.92f),
             modifier = Modifier.align(Alignment.Center)
         ) {
             Row(
                 modifier = Modifier.hoverObserver(onHoverControlsChanged),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (isCompact) spacing.sm else spacing.lg)
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) spacing.md else spacing.xl)
             ) {
                 if (playback.playlist.size > 1) {
-                    CircularIconControl(
+                    TransparentCenterIconControl(
                         icon = Icons.Rounded.SkipPrevious,
                         contentDescription = stringResource(R.string.cd_previous_track),
                         tooltipText = stringResource(R.string.tooltip_previous),
@@ -316,7 +313,7 @@ fun PlayerControlsOverlay(
                     )
                 }
 
-                CircularIconControl(
+                TransparentCenterIconControl(
                     icon = replayIcon,
                     contentDescription = stringResource(R.string.cd_replay_skip),
                     tooltipText = stringResource(R.string.tooltip_replay_format, skipSeconds),
@@ -329,7 +326,7 @@ fun PlayerControlsOverlay(
                     onClick = onPlayPause
                 )
 
-                CircularIconControl(
+                TransparentCenterIconControl(
                     icon = forwardIcon,
                     contentDescription = stringResource(R.string.cd_forward_skip),
                     tooltipText = stringResource(R.string.tooltip_forward_format, skipSeconds),
@@ -338,7 +335,7 @@ fun PlayerControlsOverlay(
                 )
 
                 if (playback.playlist.size > 1) {
-                    CircularIconControl(
+                    TransparentCenterIconControl(
                         icon = Icons.Rounded.SkipNext,
                         contentDescription = stringResource(R.string.cd_next_track),
                         tooltipText = stringResource(R.string.tooltip_next),
@@ -350,168 +347,160 @@ fun PlayerControlsOverlay(
             }
         }
 
-        // 3. Bottom floating bar: Seek bar with preview time, elapsed/remaining time,
-        //    speed chip, aspect ratio, lock, rotate, PiP, fullscreen (+ volume on wide screens)
+        // 3. Bottom controls — completely transparent over video
         AnimatedVisibility(
             visible = visible && playback.status != PlaybackStatus.ERROR,
-            enter = fadeIn(tween(VesperMotion.StandardDurationMs)) +
-                slideInVertically(tween(VesperMotion.StandardDurationMs)) { it / 3 },
-            exit = fadeOut(tween(VesperMotion.StandardDurationMs)) +
-                slideOutVertically(tween(VesperMotion.StandardDurationMs)) { it / 3 },
+            enter = fadeIn(tween(VesperMotion.FastDurationMs)),
+            exit = fadeOut(tween(VesperMotion.FastDurationMs)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .then(if (!isFullscreen) Modifier.navigationBarsPadding() else Modifier)
-                .padding(horizontal = spacing.md, vertical = spacing.md)
+                .padding(horizontal = spacing.md, vertical = spacing.xs)
         ) {
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                FrostedFloatingSurface(
-                    radius = spacing.controlBarRadius,
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 1040.dp)
                         .hoverObserver(onHoverControlsChanged)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                horizontal = if (isCompact) spacing.md else spacing.lg,
-                                vertical = spacing.sm
-                            )
+                    // Timeline row: Elapsed — Seek bar — Total / Remaining (tappable)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm)
                     ) {
-                        // Timeline row: Elapsed — Seek bar — Total / Remaining (tappable)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+                        Text(
+                            text = formatTimecode(playback.positionMs),
+                            style = VesperTheme.timecodeStyle.copy(shadow = OverlayTextShadow),
+                            color = OverlayForeground,
+                            modifier = Modifier.testTag("current_time_label")
+                        )
+
+                        CinematicSeekBar(
+                            positionMs = playback.positionMs,
+                            bufferedPositionMs = playback.bufferedPositionMs,
+                            durationMs = playback.durationMs,
+                            enabled = playback.canSeek,
+                            onSeek = onSeek,
+                            onScrubbingChanged = onScrubbingChanged,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        val remainingMs = (playback.durationMs - playback.positionMs).coerceAtLeast(0L)
+                        val durationDisplay = if (showRemainingTime && playback.durationMs > 0L) {
+                            "-${formatTimecode(remainingMs)}"
+                        } else {
+                            formatTimecode(playback.durationMs)
+                        }
+                        val toggleTimeCd = stringResource(R.string.cd_toggle_remaining_time)
+
+                        Box(
+                            contentAlignment = Alignment.CenterEnd,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .semantics { contentDescription = toggleTimeCd }
+                                .clickable(role = Role.Button, onClick = onToggleRemainingTime)
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                                .testTag("total_duration_label")
                         ) {
                             Text(
-                                text = formatTimecode(playback.positionMs),
-                                style = VesperTheme.timecodeStyle,
-                                color = colors.textPrimary,
-                                modifier = Modifier.testTag("current_time_label")
+                                text = durationDisplay,
+                                style = VesperTheme.timecodeStyle.copy(shadow = OverlayTextShadow),
+                                color = OverlaySecondary
+                            )
+                        }
+                    }
+
+                    // Action row: Speed chip (+ Volume on wide) | Aspect Ratio (1-tap cycle), Lock, Rotate, PiP, Fullscreen
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                        ) {
+                            SpeedChipControl(
+                                speed = playback.playbackSpeed,
+                                onClick = onOpenSpeed
                             )
 
-                            CinematicSeekBar(
-                                positionMs = playback.positionMs,
-                                bufferedPositionMs = playback.bufferedPositionMs,
-                                durationMs = playback.durationMs,
-                                enabled = playback.canSeek,
-                                onSeek = onSeek,
-                                onScrubbingChanged = onScrubbingChanged,
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            val remainingMs = (playback.durationMs - playback.positionMs).coerceAtLeast(0L)
-                            val durationDisplay = if (showRemainingTime && playback.durationMs > 0L) {
-                                "-${formatTimecode(remainingMs)}"
-                            } else {
-                                formatTimecode(playback.durationMs)
-                            }
-                            val toggleTimeCd = stringResource(R.string.cd_toggle_remaining_time)
-
-                            Box(
-                                contentAlignment = Alignment.CenterEnd,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .semantics { contentDescription = toggleTimeCd }
-                                    .clickable(role = Role.Button, onClick = onToggleRemainingTime)
-                                    .padding(horizontal = 4.dp, vertical = 4.dp)
-                                    .testTag("total_duration_label")
-                            ) {
-                                Text(
-                                    text = durationDisplay,
-                                    style = VesperTheme.timecodeStyle,
-                                    color = colors.textSecondary
+                            if (!isCompact) {
+                                VolumeControlCluster(
+                                    volume = playback.effectiveVolume,
+                                    isMuted = playback.isMuted,
+                                    sliderWidth = 116.dp,
+                                    onToggleMute = onToggleMute,
+                                    onVolumeChange = onVolumeChange
                                 )
                             }
                         }
 
-                        // Action row: Speed chip (+ Volume on wide) | Aspect Ratio, Lock, Rotate, PiP, Fullscreen
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(spacing.xs)
-                            ) {
-                                SpeedChipControl(
-                                    speed = playback.playbackSpeed,
-                                    onClick = onOpenSpeed
+                            if (playback.mediaKind != MediaKind.AUDIO) {
+                                VesperIconButtonWithTooltip(
+                                    icon = Icons.Rounded.AspectRatio,
+                                    contentDescription = stringResource(R.string.cd_aspect_ratio),
+                                    tooltipText = stringResource(R.string.tooltip_aspect_ratio),
+                                    tint = OverlayForeground,
+                                    onClick = onOpenAspectRatio,
+                                    testTag = "bar_aspect_ratio_button"
                                 )
-
-                                if (!isCompact) {
-                                    VolumeControlCluster(
-                                        volume = playback.effectiveVolume,
-                                        isMuted = playback.isMuted,
-                                        sliderWidth = 116.dp,
-                                        onToggleMute = onToggleMute,
-                                        onVolumeChange = onVolumeChange
-                                    )
-                                }
                             }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.horizontalScroll(rememberScrollState())
-                            ) {
-                                if (playback.mediaKind != MediaKind.AUDIO) {
-                                    VesperIconButtonWithTooltip(
-                                        icon = Icons.Rounded.AspectRatio,
-                                        contentDescription = stringResource(R.string.cd_aspect_ratio),
-                                        tooltipText = stringResource(R.string.tooltip_aspect_ratio),
-                                        onClick = onOpenAspectRatio,
-                                        testTag = "bar_aspect_ratio_button"
-                                    )
-                                }
+                            VesperIconButtonWithTooltip(
+                                icon = Icons.Rounded.LockOpen,
+                                contentDescription = stringResource(R.string.cd_lock_screen),
+                                tooltipText = stringResource(R.string.tooltip_lock),
+                                tint = OverlayForeground,
+                                onClick = onLockScreen,
+                                testTag = "player_lock_button"
+                            )
 
+                            if (playback.mediaKind != MediaKind.AUDIO) {
                                 VesperIconButtonWithTooltip(
-                                    icon = Icons.Rounded.LockOpen,
-                                    contentDescription = stringResource(R.string.cd_lock_screen),
-                                    tooltipText = stringResource(R.string.tooltip_lock),
-                                    onClick = onLockScreen,
-                                    testTag = "player_lock_button"
-                                )
-
-                                if (playback.mediaKind != MediaKind.AUDIO) {
-                                    VesperIconButtonWithTooltip(
-                                        icon = Icons.Rounded.ScreenRotation,
-                                        contentDescription = stringResource(R.string.cd_rotate_screen),
-                                        tooltipText = stringResource(R.string.tooltip_rotate),
-                                        onClick = onToggleOrientation,
-                                        testTag = "player_rotate_button"
-                                    )
-                                }
-
-                                if (isPipSupported && playback.mediaKind != MediaKind.AUDIO) {
-                                    VesperIconButtonWithTooltip(
-                                        icon = Icons.Rounded.PictureInPictureAlt,
-                                        contentDescription = stringResource(R.string.cd_pip),
-                                        tooltipText = stringResource(R.string.tooltip_pip),
-                                        onClick = onEnterPip,
-                                        testTag = "player_pip_button"
-                                    )
-                                }
-
-                                VesperIconButtonWithTooltip(
-                                    icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                    contentDescription = stringResource(
-                                        if (isFullscreen) R.string.cd_exit_fullscreen else R.string.cd_enter_fullscreen
-                                    ),
-                                    tooltipText = stringResource(
-                                        if (isFullscreen) R.string.tooltip_exit_fullscreen else R.string.tooltip_enter_fullscreen
-                                    ),
-                                    onClick = onToggleFullscreen,
-                                    testTag = "fullscreen_toggle_button"
+                                    icon = Icons.Rounded.ScreenRotation,
+                                    contentDescription = stringResource(R.string.cd_rotate_screen),
+                                    tooltipText = stringResource(R.string.tooltip_rotate),
+                                    tint = OverlayForeground,
+                                    onClick = onToggleOrientation,
+                                    testTag = "player_rotate_button"
                                 )
                             }
+
+                            if (isPipSupported && playback.mediaKind != MediaKind.AUDIO) {
+                                VesperIconButtonWithTooltip(
+                                    icon = Icons.Rounded.PictureInPictureAlt,
+                                    contentDescription = stringResource(R.string.cd_pip),
+                                    tooltipText = stringResource(R.string.tooltip_pip),
+                                    tint = OverlayForeground,
+                                    onClick = onEnterPip,
+                                    testTag = "player_pip_button"
+                                )
+                            }
+
+                            VesperIconButtonWithTooltip(
+                                icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                contentDescription = stringResource(
+                                    if (isFullscreen) R.string.cd_exit_fullscreen else R.string.cd_enter_fullscreen
+                                ),
+                                tooltipText = stringResource(
+                                    if (isFullscreen) R.string.tooltip_exit_fullscreen else R.string.tooltip_enter_fullscreen
+                                ),
+                                tint = OverlayForeground,
+                                onClick = onToggleFullscreen,
+                                testTag = "fullscreen_toggle_button"
+                            )
                         }
                     }
                 }
@@ -540,49 +529,16 @@ private fun SpeedChipControl(
                 .clip(RoundedCornerShape(999.dp))
                 .semantics { contentDescription = cd }
                 .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 4.dp)
+                .padding(horizontal = 8.dp)
                 .testTag("bar_speed_button")
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .height(30.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (isCustom) colors.accentContainer else colors.panelElevated)
-                    .padding(horizontal = 12.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.speed_format, speedLabel),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isCustom) colors.accent else colors.textPrimary,
-                    maxLines = 1
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FrostedFloatingSurface(
-    radius: Dp,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    val colors = VesperTheme.colors
-    val shape = RoundedCornerShape(radius)
-
-    Box(
-        modifier = modifier
-            .shadow(
-                elevation = 2.dp,
-                shape = shape,
-                ambientColor = colors.glassShadow,
-                spotColor = colors.glassShadow
+            Text(
+                text = stringResource(R.string.speed_format, speedLabel),
+                style = MaterialTheme.typography.labelLarge.copy(shadow = OverlayTextShadow),
+                color = if (isCustom) colors.accent else OverlayForeground,
+                maxLines = 1
             )
-            .clip(shape)
-            .background(colors.panelTranslucent)
-    ) {
-        content()
+        }
     }
 }
 
@@ -591,11 +547,10 @@ private fun CentralPlayPauseButton(
     isPlaying: Boolean,
     onClick: () -> Unit
 ) {
-    val colors = VesperTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.92f else 1f,
+        targetValue = if (isPressed) 0.90f else 1f,
         animationSpec = tween(durationMillis = VesperMotion.FastDurationMs),
         label = "central_play_scale"
     )
@@ -609,12 +564,12 @@ private fun CentralPlayPauseButton(
                 .scale(scale)
                 .size(VesperTheme.spacing.centralPlaySize)
                 .clip(CircleShape)
-                .background(colors.accent)
+                .background(Color.Transparent)
                 .testTag("central_play_pause_button")
                 .semantics { contentDescription = cd }
                 .clickable(
                     interactionSource = interactionSource,
-                    indication = ripple(bounded = true, color = colors.onAccent),
+                    indication = ripple(bounded = true, color = OverlayForeground),
                     role = Role.Button,
                     onClick = onClick
                 )
@@ -622,16 +577,16 @@ private fun CentralPlayPauseButton(
             AnimatedContent(
                 targetState = isPlaying,
                 transitionSpec = {
-                    (fadeIn(tween(VesperMotion.FastDurationMs)) + scaleIn(tween(VesperMotion.FastDurationMs), initialScale = 0.8f)) togetherWith
-                        (fadeOut(tween(VesperMotion.FastDurationMs)) + scaleOut(tween(VesperMotion.FastDurationMs), targetScale = 0.8f))
+                    (fadeIn(tween(VesperMotion.FastDurationMs)) + scaleIn(tween(VesperMotion.FastDurationMs), initialScale = 0.85f)) togetherWith
+                        (fadeOut(tween(VesperMotion.FastDurationMs)) + scaleOut(tween(VesperMotion.FastDurationMs), targetScale = 0.85f))
                 },
                 label = "play_pause_icon_transition"
             ) { playing ->
                 Icon(
                     imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = null,
-                    tint = colors.onAccent,
-                    modifier = Modifier.size(36.dp)
+                    tint = OverlayForeground,
+                    modifier = Modifier.size(52.dp)
                 )
             }
         }
@@ -639,7 +594,7 @@ private fun CentralPlayPauseButton(
 }
 
 @Composable
-private fun CircularIconControl(
+private fun TransparentCenterIconControl(
     icon: ImageVector,
     contentDescription: String,
     tooltipText: String,
@@ -647,26 +602,30 @@ private fun CircularIconControl(
     testTag: String,
     enabled: Boolean = true
 ) {
-    val colors = VesperTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
     TooltipWrapper(tooltipText = tooltipText) {
-        Surface(
-            onClick = onClick,
-            enabled = enabled,
-            shape = CircleShape,
-            color = colors.panelTranslucent,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(52.dp)
+                .clip(CircleShape)
+                .background(Color.Transparent)
                 .testTag(testTag)
                 .semantics { this.contentDescription = contentDescription }
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (enabled) colors.textPrimary else colors.textMuted,
-                    modifier = Modifier.size(24.dp)
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = ripple(bounded = true, color = OverlayForeground),
+                    role = Role.Button,
+                    onClick = onClick
                 )
-            }
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) OverlayForeground else OverlayDisabled,
+                modifier = Modifier.size(30.dp)
+            )
         }
     }
 }
@@ -695,7 +654,7 @@ private fun VolumeControlCluster(
             icon = volumeIcon,
             contentDescription = stringResource(if (isMuted) R.string.cd_unmute else R.string.cd_mute),
             tooltipText = stringResource(if (isMuted) R.string.tooltip_unmute else R.string.tooltip_mute),
-            tint = if (isMuted) colors.textMuted else colors.textPrimary,
+            tint = if (isMuted) OverlayDisabled else OverlayForeground,
             onClick = onToggleMute,
             testTag = "mute_toggle_button"
         )
@@ -707,7 +666,7 @@ private fun VolumeControlCluster(
             colors = SliderDefaults.colors(
                 thumbColor = colors.accent,
                 activeTrackColor = colors.accent,
-                inactiveTrackColor = colors.trackBackground
+                inactiveTrackColor = Color.White.copy(alpha = 0.28f)
             ),
             modifier = Modifier
                 .width(sliderWidth)
@@ -727,7 +686,7 @@ fun VesperIconButtonWithTooltip(
     enabled: Boolean = true,
     tint: Color = VesperTheme.colors.textPrimary
 ) {
-    val effectiveTint = if (enabled) tint else VesperTheme.colors.textMuted
+    val effectiveTint = if (enabled) tint else tint.copy(alpha = 0.4f)
     TooltipWrapper(tooltipText = tooltipText) {
         IconButton(
             onClick = onClick,

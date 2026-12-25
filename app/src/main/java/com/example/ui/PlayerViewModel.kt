@@ -58,8 +58,7 @@ enum class ActivePlayerSheet {
     SUBTITLES,
     AUDIO_TRACKS,
     VIDEO_INFO,
-    SPEED,
-    ASPECT_RATIO
+    SPEED
 }
 
 data class PlayerOverlayState(
@@ -250,6 +249,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val savedFolders = libraryRepository.folders.first()
             if (savedFolders.isNotEmpty()) {
                 rescanLibrary()
+            } else if (libraryRepository.hasMediaReadPermission()) {
+                autoScanStorage()
             }
         }
 
@@ -423,6 +424,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun onMediaPermissionDenied() {
+        completeOnboarding()
+        showLibraryStatus(
+            getApplication<Application>().getString(R.string.auto_scan_permission_denied),
+            durationMs = 5_000L
+        )
+    }
+
     fun addLibraryFolder(treeUri: Uri) {
         viewModelScope.launch { preferencesRepository.setOnboardingCompleted(true) }
         libraryScanJob?.cancel()
@@ -531,18 +540,28 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         libraryControlsState.update { it.copy(sortOrder = order) }
     }
 
+    private fun resetOverlaysForPlayback(keepMinimized: Boolean = false) {
+        overlayState.update {
+            it.copy(
+                isSettingsVisible = false,
+                isAboutVisible = false,
+                isQuickSettingsVisible = false,
+                isPlaylistVisible = false,
+                activeSheet = ActivePlayerSheet.NONE,
+                isScreenLocked = false,
+                lockHintVisible = false,
+                isPlayerMinimized = if (keepMinimized) it.isPlayerMinimized else false,
+                videoZoomScale = 1f
+            )
+        }
+    }
+
     fun addLibraryItemToPlaylist(item: LibraryMediaEntity) {
         val uri = Uri.parse(item.uriString)
         val hasActiveQueue = engine.state.value.hasMedia
         engine.openFiles(listOf(uri), append = hasActiveQueue)
         if (!hasActiveQueue) {
-            overlayState.update {
-                it.copy(
-                    isSettingsVisible = false,
-                    isAboutVisible = false,
-                    videoZoomScale = 1f
-                )
-            }
+            resetOverlaysForPlayback(keepMinimized = false)
             showControlsTemporarily()
         } else {
             showLibraryStatus("Added \"${item.title}\" to playlist")
@@ -585,14 +604,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 isNetworkStream = false
             )
         }
-        overlayState.update {
-            it.copy(
-                isSettingsVisible = false,
-                isAboutVisible = false,
-                isPlayerMinimized = false,
-                videoZoomScale = 1f
-            )
-        }
+        resetOverlaysForPlayback(keepMinimized = false)
         engine.openPlaylistItems(queue, startIndex = index)
         showControlsTemporarily()
     }
@@ -600,51 +612,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     // --- File, Folder, Stream, and History Actions ---
 
     fun openMedia(uri: Uri) {
-        overlayState.update {
-            it.copy(
-                isSettingsVisible = false,
-                isAboutVisible = false,
-                isPlayerMinimized = false,
-                videoZoomScale = 1f
-            )
-        }
+        resetOverlaysForPlayback(keepMinimized = false)
         engine.openSingleMedia(uri)
         showControlsTemporarily()
     }
 
     fun openFiles(uris: List<Uri>, append: Boolean = false) {
         if (uris.isEmpty()) return
-        overlayState.update {
-            it.copy(
-                isSettingsVisible = false,
-                isPlayerMinimized = if (append) it.isPlayerMinimized else false,
-                videoZoomScale = 1f
-            )
-        }
+        resetOverlaysForPlayback(keepMinimized = append)
         engine.openFiles(uris, append = append)
         showControlsTemporarily()
     }
 
     fun openFolder(treeUri: Uri, append: Boolean = false) {
-        overlayState.update {
-            it.copy(
-                isSettingsVisible = false,
-                isPlayerMinimized = if (append) it.isPlayerMinimized else false,
-                videoZoomScale = 1f
-            )
-        }
+        resetOverlaysForPlayback(keepMinimized = append)
         engine.openFolder(treeUri, append = append)
         showControlsTemporarily()
     }
 
     fun openStreamUrl(url: String) {
-        overlayState.update {
-            it.copy(
-                isSettingsVisible = false,
-                isPlayerMinimized = false,
-                videoZoomScale = 1f
-            )
-        }
+        resetOverlaysForPlayback(keepMinimized = false)
         engine.openStreamUrl(url)
         showControlsTemporarily()
     }
@@ -659,13 +646,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun openRecentItem(item: RecentMediaEntity) {
         val uri = Uri.parse(item.uriString)
-        overlayState.update {
-            it.copy(
-                isSettingsVisible = false,
-                isPlayerMinimized = false,
-                videoZoomScale = 1f
-            )
-        }
+        resetOverlaysForPlayback(keepMinimized = false)
         viewModelScope.launch {
             val accessible = historyRepository.isUriAccessible(uri)
             if (!accessible) {
@@ -1043,6 +1024,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         overlayState.update { it.copy(videoZoomScale = 1f) }
         viewModelScope.launch { preferencesRepository.setAspectRatioMode(mode) }
         showControlsTemporarily()
+    }
+
+    fun cycleAspectRatioMode() {
+        val order = listOf(
+            AspectRatioMode.FIT,
+            AspectRatioMode.FILL,
+            AspectRatioMode.RATIO_16_9,
+            AspectRatioMode.RATIO_4_3,
+            AspectRatioMode.STRETCH
+        )
+        val current = latestPrefs.value.aspectRatioMode
+        val next = order[(order.indexOf(current) + 1) % order.size]
+        setAspectRatioMode(next)
+        showGestureHudTemporarily(GestureHudState.AspectRatio(next))
     }
 
     // --- Settings Persistence ---

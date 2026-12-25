@@ -109,7 +109,6 @@ fun PlayerOptionsModalSheet(
     onSubtitleColorChange: (SubtitleColorOption) -> Unit,
     onSelectAudioTrack: (MediaTrackOption) -> Unit,
     onSelectSpeed: (Float) -> Unit,
-    onSelectAspectRatio: (AspectRatioMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (usePopover) {
@@ -135,8 +134,7 @@ fun PlayerOptionsModalSheet(
                 onSubtitleSizeChange = onSubtitleSizeChange,
                 onSubtitleColorChange = onSubtitleColorChange,
                 onSelectAudioTrack = onSelectAudioTrack,
-                onSelectSpeed = onSelectSpeed,
-                onSelectAspectRatio = onSelectAspectRatio
+                onSelectSpeed = onSelectSpeed
             )
         }
         return
@@ -187,8 +185,7 @@ fun PlayerOptionsModalSheet(
                 onSubtitleSizeChange = onSubtitleSizeChange,
                 onSubtitleColorChange = onSubtitleColorChange,
                 onSelectAudioTrack = onSelectAudioTrack,
-                onSelectSpeed = onSelectSpeed,
-                onSelectAspectRatio = onSelectAspectRatio
+                onSelectSpeed = onSelectSpeed
             )
         }
     }
@@ -280,8 +277,7 @@ private fun SheetBodyContent(
     onSubtitleSizeChange: (Float) -> Unit,
     onSubtitleColorChange: (SubtitleColorOption) -> Unit,
     onSelectAudioTrack: (MediaTrackOption) -> Unit,
-    onSelectSpeed: (Float) -> Unit,
-    onSelectAspectRatio: (AspectRatioMode) -> Unit
+    onSelectSpeed: (Float) -> Unit
 ) {
     val isTrackFamily = activeSheet == ActivePlayerSheet.SUBTITLES ||
         activeSheet == ActivePlayerSheet.AUDIO_TRACKS ||
@@ -343,16 +339,6 @@ private fun SheetBodyContent(
                 showCloseButton = showCloseButton,
                 onDismiss = onDismiss,
                 onSelectSpeed = onSelectSpeed
-            )
-
-            ActivePlayerSheet.ASPECT_RATIO -> AspectRatioSheetContent(
-                currentMode = aspectRatioMode,
-                showCloseButton = showCloseButton,
-                onDismiss = onDismiss,
-                onSelectMode = {
-                    onSelectAspectRatio(it)
-                    onDismiss()
-                }
             )
 
             ActivePlayerSheet.NONE -> Unit
@@ -905,61 +891,6 @@ private fun SpeedSheetContent(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun AspectRatioSheetContent(
-    currentMode: AspectRatioMode,
-    showCloseButton: Boolean,
-    onDismiss: () -> Unit,
-    onSelectMode: (AspectRatioMode) -> Unit
-) {
-    val colors = VesperTheme.colors
-    val spacing = VesperTheme.spacing
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = stringResource(R.string.aspect_ratio_title),
-            style = MaterialTheme.typography.titleLarge,
-            color = colors.textPrimary
-        )
-        if (showCloseButton) {
-            IconButton(onClick = onDismiss) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.action_done),
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-    }
-
-    Spacer(modifier = Modifier.height(spacing.md))
-
-    val options = listOf(
-        AspectRatioMode.FIT to stringResource(R.string.aspect_fit),
-        AspectRatioMode.FILL to stringResource(R.string.aspect_fill),
-        AspectRatioMode.STRETCH to stringResource(R.string.aspect_stretch),
-        AspectRatioMode.RATIO_16_9 to stringResource(R.string.aspect_16_9),
-        AspectRatioMode.RATIO_4_3 to stringResource(R.string.aspect_4_3)
-    )
-
-    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-        options.forEach { (mode, label) ->
-            SelectableOptionRow(
-                label = label,
-                subtitle = null,
-                selected = mode == currentMode,
-                onClick = { onSelectMode(mode) },
-                testTag = "aspect_ratio_${mode.name.lowercase()}"
-            )
         }
     }
 }

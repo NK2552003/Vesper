@@ -274,7 +274,7 @@ class VesperUiCujTest {
     }
 
     @Test
-    fun `QuickSettingsSlideOverPanel controls speed, subtitle and audio delay, equalizer, sleep timer, and A-B repeat`() {
+    fun `QuickSettingsSlideOverPanel controls subtitle and audio delay, equalizer, sleep timer, and A-B repeat with zero duplicate speed`() {
         var snapshot by mutableStateOf(
             PlaybackSnapshot(
                 title = "Cinema Master",
@@ -297,7 +297,6 @@ class VesperUiCujTest {
                     playback = snapshot,
                     isFullscreen = false,
                     onDismiss = { dismissed = true },
-                    onSelectSpeed = { snapshot = snapshot.copy(playbackSpeed = it) },
                     onSubtitleDelayChange = { snapshot = snapshot.copy(subtitleDelayMs = it) },
                     onAudioDelayChange = { snapshot = snapshot.copy(audioDelayMs = it) },
                     onEqualizerEnabledChange = {
@@ -311,7 +310,6 @@ class VesperUiCujTest {
                     onSetAbPointA = { snapshot = snapshot.copy(abRepeatStartMs = 30_000L) },
                     onSetAbPointB = { snapshot = snapshot.copy(abRepeatEndMs = 90_000L) },
                     onClearAbRepeat = { snapshot = snapshot.copy(abRepeatStartMs = null, abRepeatEndMs = null) },
-                    onOpenFiles = {},
                     onStopPlayback = { stopClicks++ }
                 )
             }
@@ -319,13 +317,10 @@ class VesperUiCujTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("quick_settings_panel").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("qs_speed_1.5").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("qs_open_files_button").assertDoesNotExist()
 
-        // 1. Speed
-        composeTestRule.onNodeWithTag("qs_speed_1.5").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-        assertEquals(1.5f, snapshot.playbackSpeed, 0.001f)
-
-        // 2. Subtitle delay +100ms
+        // 1. Subtitle delay +100ms
         composeTestRule.onNodeWithTag("qs_subtitle_delay_plus").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         assertEquals(100L, snapshot.subtitleDelayMs)
@@ -546,6 +541,7 @@ class VesperUiCujTest {
         composeTestRule.onNodeWithTag("library_tab_folders").performClick()
         composeTestRule.waitForIdle()
         assertEquals(com.example.data.LibraryTab.FOLDERS, activeTab)
+        composeTestRule.onNodeWithTag("library_folders_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("library_folder_card").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertEquals("content://tree/movies", selectedFolder)
@@ -749,8 +745,7 @@ class VesperUiCujTest {
                     onSubtitleSizeChange = {},
                     onSubtitleColorChange = { selectedColor = it },
                     onSelectAudioTrack = { selectedAudioId = it.id },
-                    onSelectSpeed = {},
-                    onSelectAspectRatio = {}
+                    onSelectSpeed = {}
                 )
             }
         }
@@ -920,7 +915,6 @@ class VesperUiCujTest {
                     onToggleRemainingTime = {},
                     onToggleShuffle = { shuffleClicks++ },
                     onCycleRepeat = { repeatClicks++ },
-                    onOpenFiles = {},
                     onAppendFiles = {},
                     onAppendFolder = {},
                     onTogglePlaylist = {},
@@ -937,7 +931,6 @@ class VesperUiCujTest {
                     onSubtitleColorChange = {},
                     onSelectAudioTrack = {},
                     onSelectSpeed = {},
-                    onSelectAspectRatio = {},
                     onToggleQuickSettings = { quickSettingsClicks++ },
                     onDismissQuickSettings = {},
                     onSubtitleDelayChange = {},
@@ -955,6 +948,7 @@ class VesperUiCujTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("now_playing_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("now_playing_quick_settings_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("now_playing_artwork").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("now_playing_title").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("now_playing_play_pause_button").performScrollTo().performClick()

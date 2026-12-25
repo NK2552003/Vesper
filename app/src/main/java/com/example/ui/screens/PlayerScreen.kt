@@ -45,6 +45,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FastForward
@@ -73,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toAndroidRectF
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -189,7 +191,7 @@ fun PlayerScreen(
     onSubtitleColorChange: (SubtitleColorOption) -> Unit,
     onSelectAudioTrack: (MediaTrackOption) -> Unit,
     onSelectSpeed: (Float) -> Unit,
-    onSelectAspectRatio: (AspectRatioMode) -> Unit,
+    onCycleAspectRatio: () -> Unit,
     onToggleQuickSettings: () -> Unit,
     onDismissQuickSettings: () -> Unit,
     onSubtitleDelayChange: (Long) -> Unit,
@@ -550,7 +552,7 @@ fun PlayerScreen(
                         onOpenSubtitles = { onOpenSheet(ActivePlayerSheet.SUBTITLES) },
                         onOpenAudioTracks = { onOpenSheet(ActivePlayerSheet.AUDIO_TRACKS) },
                         onOpenSpeed = { onOpenSheet(ActivePlayerSheet.SPEED) },
-                        onOpenAspectRatio = { onOpenSheet(ActivePlayerSheet.ASPECT_RATIO) },
+                        onOpenAspectRatio = onCycleAspectRatio,
                         onHoverControlsChanged = onHoverControlsChanged
                     )
 
@@ -560,7 +562,6 @@ fun PlayerScreen(
                         playback = playback,
                         isFullscreen = overlay.isFullscreen,
                         onDismiss = onDismissQuickSettings,
-                        onSelectSpeed = onSelectSpeed,
                         onSubtitleDelayChange = onSubtitleDelayChange,
                         onAudioDelayChange = onAudioDelayChange,
                         onEqualizerEnabledChange = onEqualizerEnabledChange,
@@ -570,11 +571,10 @@ fun PlayerScreen(
                         onSetAbPointA = onSetAbPointA,
                         onSetAbPointB = onSetAbPointB,
                         onClearAbRepeat = onClearAbRepeat,
-                        onOpenFiles = onOpenFiles,
                         onStopPlayback = onStop
                     )
 
-                    // 8. Screen Lock floating unlock button
+                    // 8. Screen Lock minimal floating unlock button
                     androidx.compose.animation.AnimatedVisibility(
                         visible = overlay.isScreenLocked && overlay.lockHintVisible,
                         enter = fadeIn(tween(VesperMotion.FastDurationMs)),
@@ -585,7 +585,7 @@ fun PlayerScreen(
                             .padding(VesperTheme.spacing.md)
                     ) {
                         Surface(
-                            color = colors.panelTranslucent,
+                            color = Color(0x73000000),
                             shape = CircleShape
                         ) {
                             VesperIconButtonWithTooltip(
@@ -714,8 +714,7 @@ fun PlayerScreen(
                 onSubtitleSizeChange = onSubtitleSizeChange,
                 onSubtitleColorChange = onSubtitleColorChange,
                 onSelectAudioTrack = onSelectAudioTrack,
-                onSelectSpeed = onSelectSpeed,
-                onSelectAspectRatio = onSelectAspectRatio
+                onSelectSpeed = onSelectSpeed
             )
         }
     }
@@ -912,11 +911,11 @@ private fun SkipBadge(
 ) {
     val colors = VesperTheme.colors
     Surface(
-        color = colors.panelTranslucent,
-        shape = RoundedCornerShape(20.dp)
+        color = Color(0x8A000000),
+        shape = RoundedCornerShape(999.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -929,7 +928,7 @@ private fun SkipBadge(
             Text(
                 text = label,
                 style = MaterialTheme.typography.titleMedium,
-                color = colors.textPrimary
+                color = Color.White
             )
         }
     }
@@ -1005,8 +1004,8 @@ private fun PlayerGestureOverlays(
                     0f
                 }
                 Surface(
-                    color = colors.panelTranslucent,
-                    shape = RoundedCornerShape(22.dp),
+                    color = Color(0x99000000),
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.testTag("gesture_seek_overlay")
                 ) {
                     Column(
@@ -1019,7 +1018,7 @@ private fun PlayerGestureOverlays(
                         Text(
                             text = formatTimecode(seek.targetMs),
                             style = MaterialTheme.typography.headlineSmall,
-                            color = colors.textPrimary
+                            color = Color.White
                         )
                         Text(
                             text = "${sign}${seek.deltaSeconds}s",
@@ -1030,7 +1029,7 @@ private fun PlayerGestureOverlays(
                             LinearProgressIndicator(
                                 progress = { progress },
                                 color = colors.accent,
-                                trackColor = colors.trackBackground,
+                                trackColor = Color.White.copy(alpha = 0.25f),
                                 modifier = Modifier
                                     .width(124.dp)
                                     .height(4.dp)
@@ -1053,7 +1052,7 @@ private fun PlayerGestureOverlays(
                 .padding(top = 24.dp)
         ) {
             Surface(
-                color = colors.panelTranslucent,
+                color = Color(0x99000000),
                 shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.testTag("gesture_2x_boost_badge")
             ) {
@@ -1071,7 +1070,7 @@ private fun PlayerGestureOverlays(
                     Text(
                         text = stringResource(R.string.speed_boost_2x),
                         style = MaterialTheme.typography.titleMedium,
-                        color = colors.textPrimary
+                        color = Color.White
                     )
                 }
             }
@@ -1090,7 +1089,7 @@ private fun PlayerGestureOverlays(
         ) {
             if (zoom != null) {
                 Surface(
-                    color = colors.panelTranslucent,
+                    color = Color(0x99000000),
                     shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.testTag("gesture_zoom_overlay")
                 ) {
@@ -1108,7 +1107,52 @@ private fun PlayerGestureOverlays(
                         Text(
                             text = stringResource(R.string.hud_zoom_format, zoom.scale),
                             style = VesperTheme.timecodeStyle,
-                            color = colors.textPrimary
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+
+        // Top-center VLC-style Aspect Ratio cycle badge
+        val aspect = hud as? GestureHudState.AspectRatio
+        AnimatedVisibility(
+            visible = aspect != null && !isLongPressSpeedBoost,
+            enter = fadeIn(tween(VesperMotion.FastDurationMs)),
+            exit = fadeOut(tween(VesperMotion.FastDurationMs)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .then(if (!isFullscreen) Modifier.statusBarsPadding() else Modifier)
+                .padding(top = 72.dp)
+        ) {
+            if (aspect != null) {
+                val aspectLabel = when (aspect.mode) {
+                    AspectRatioMode.FIT -> stringResource(R.string.aspect_fit)
+                    AspectRatioMode.FILL -> stringResource(R.string.aspect_fill)
+                    AspectRatioMode.STRETCH -> stringResource(R.string.aspect_stretch)
+                    AspectRatioMode.RATIO_16_9 -> stringResource(R.string.aspect_16_9)
+                    AspectRatioMode.RATIO_4_3 -> stringResource(R.string.aspect_4_3)
+                }
+                Surface(
+                    color = Color(0x99000000),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.testTag("gesture_aspect_ratio_overlay")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AspectRatio,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = aspectLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White
                         )
                     }
                 }
@@ -1128,7 +1172,7 @@ private fun VerticalGestureSliderOverlay(
     val fraction = (percent / 100f).coerceIn(0f, 1f)
 
     Surface(
-        color = colors.panelTranslucent,
+        color = Color(0x8A000000),
         shape = RoundedCornerShape(999.dp),
         modifier = Modifier.testTag(testTag)
     ) {
@@ -1150,7 +1194,7 @@ private fun VerticalGestureSliderOverlay(
                     .width(5.dp)
                     .height(104.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(colors.trackBackground),
+                    .background(Color.White.copy(alpha = 0.28f)),
                 contentAlignment = Alignment.BottomCenter
             ) {
                 Box(
@@ -1165,7 +1209,7 @@ private fun VerticalGestureSliderOverlay(
             Text(
                 text = stringResource(R.string.volume_percent_format, percent),
                 style = VesperTheme.timecodeStyle,
-                color = colors.textPrimary
+                color = Color.White
             )
         }
     }
@@ -1175,25 +1219,25 @@ private fun VerticalGestureSliderOverlay(
 private fun LoadingStatusPill(label: String) {
     val colors = VesperTheme.colors
     Surface(
-        color = colors.panelTranslucent,
-        shape = RoundedCornerShape(20.dp),
+        color = Color(0x99000000),
+        shape = RoundedCornerShape(999.dp),
         modifier = Modifier.testTag("loading_indicator")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             CircularProgressIndicator(
                 color = colors.accent,
-                trackColor = colors.trackBackground,
+                trackColor = Color.White.copy(alpha = 0.25f),
                 strokeWidth = 3.dp,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.textPrimary
+                color = Color.White
             )
         }
     }
