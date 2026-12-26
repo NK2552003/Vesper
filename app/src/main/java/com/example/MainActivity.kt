@@ -34,6 +34,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -86,9 +87,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.VideoSize
+import com.example.data.LibraryMediaFilter
 import com.example.playback.MediaKind
 import com.example.playback.isNetworkUri
 import com.example.ui.PlayerViewModel
+import com.example.widget.VesperMediaWidgetProvider
 import com.example.ui.components.FirstRunPermissionsSheet
 import com.example.ui.components.VesperDockTab
 import com.example.ui.components.VesperGlassDock
@@ -346,6 +349,22 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
+            VesperMediaWidgetProvider.ACTION_WIDGET_SHUFFLE_MUSIC -> {
+                playerViewModel.shuffleAllMusic()
+            }
+            VesperMediaWidgetProvider.ACTION_WIDGET_OPEN_LOVED -> {
+                playerViewModel.playFavorites()
+            }
+            VesperMediaWidgetProvider.ACTION_WIDGET_OPEN_VIDEOS -> {
+                playerViewModel.selectDockTab(VesperDockTab.HOME)
+                playerViewModel.setHomeMediaFilter(LibraryMediaFilter.VIDEO)
+            }
+            VesperMediaWidgetProvider.ACTION_NEXT -> {
+                playerViewModel.nextTrack()
+            }
+            VesperMediaWidgetProvider.ACTION_PREV -> {
+                playerViewModel.previousTrack()
             }
         }
     }
@@ -893,6 +912,7 @@ private fun VesperAppRoot(
                             favoriteUris = uiState.favoriteUris,
                             onToggleFavoriteItem = viewModel::toggleFavoriteForLibraryItem,
                             onPlayFavoritesClick = viewModel::playFavorites,
+                            onShuffleMusicClick = viewModel::shuffleAllMusic,
                             isLibraryLoaded = uiState.library.isLibraryLoaded
                         )
 
@@ -967,10 +987,10 @@ private fun VesperAppRoot(
                 ) {
                     AnimatedVisibility(
                         visible = showMiniPlayer,
-                        enter = fadeIn(tween(VesperMotion.StandardDurationMs)) +
-                            slideInVertically(tween(VesperMotion.StandardDurationMs)) { it / 2 },
-                        exit = fadeOut(tween(VesperMotion.FastDurationMs)) +
-                            slideOutVertically(tween(VesperMotion.FastDurationMs)) { it / 2 }
+                        enter = fadeIn(tween(170, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(190, easing = FastOutSlowInEasing)) { it / 3 },
+                        exit = fadeOut(tween(130, easing = FastOutSlowInEasing)) +
+                            slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { it / 3 }
                     ) {
                         VesperMiniPlayerBar(
                             playback = uiState.playback,
@@ -999,10 +1019,10 @@ private fun VesperAppRoot(
 
                     AnimatedVisibility(
                         visible = showNavigationShell && !useLeftSidebar,
-                        enter = fadeIn(tween(VesperMotion.StandardDurationMs)) +
-                            slideInVertically(tween(VesperMotion.StandardDurationMs)) { it / 2 },
-                        exit = fadeOut(tween(VesperMotion.FastDurationMs)) +
-                            slideOutVertically(tween(VesperMotion.FastDurationMs)) { it / 2 }
+                        enter = fadeIn(tween(170, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(190, easing = FastOutSlowInEasing)) { it / 3 },
+                        exit = fadeOut(tween(130, easing = FastOutSlowInEasing)) +
+                            slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { it / 3 }
                     ) {
                         VesperGlassDock(
                             activeTab = uiState.overlay.activeDockTab,
@@ -1013,13 +1033,13 @@ private fun VesperAppRoot(
                     }
                 }
 
-                // Overlay 1: Apple Music-inspired Full Audio Player
+                // Overlay 1: Apple Music-inspired Full Audio Player (fast GPU-only slide + fade, zero lag)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = activeRoute == AppRootRoute.NOW_PLAYING_AUDIO,
-                    enter = fadeIn(tween(VesperMotion.EmphasizedDurationMs)) +
-                        slideInVertically(tween(VesperMotion.EmphasizedDurationMs)) { it / 8 },
-                    exit = fadeOut(tween(VesperMotion.StandardDurationMs)) +
-                        slideOutVertically(tween(VesperMotion.StandardDurationMs)) { it / 8 },
+                    enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                        slideInVertically(tween(210, easing = FastOutSlowInEasing)) { it / 6 },
+                    exit = fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                        slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 6 },
                     modifier = Modifier.fillMaxSize()
                 ) {
                     NowPlayingAudioScreen(
@@ -1076,8 +1096,8 @@ private fun VesperAppRoot(
                 // Overlay 2: Full-Bleed Video Player
                 androidx.compose.animation.AnimatedVisibility(
                     visible = activeRoute == AppRootRoute.PLAYER,
-                    enter = fadeIn(tween(VesperMotion.EmphasizedDurationMs)),
-                    exit = fadeOut(tween(VesperMotion.StandardDurationMs)),
+                    enter = fadeIn(tween(180, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(150, easing = FastOutSlowInEasing)),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     PlayerScreen(

@@ -454,4 +454,26 @@
     <string name="screenshot_failed_message">Couldn\'t capture video frame</string>
     <string name="settings_auto_rotate_video">Auto-rotate video</string>
     <string name="settings_auto_rotate_video_desc">Automatically rotate playback orientation using device motion</string>
+
+    <!-- Notification, Home Hub, Music Cover Gestures & Widgets Suite -->
+    <string name="notification_channel_playback">Media Playback</string>
+    <string name="home_recently_added_title">Recently Added</string>
+    <string name="home_shuffle_music">Shuffle Music</string>
+    <string name="home_global_search_placeholder">Search songs, videos, or folders…</string>
+    <string name="home_global_search_empty">No matching media found across your library.</string>
+    <string name="cd_share_media">Share media</string>
+    <string name="share_media_chooser_title">Share with</string>
+    <string name="cover_hint_tap_visualizer">Tap cover for visualizer • Hold for full art</string>
+    <string name="cover_mode_full_art">Full Cover</string>
+    <string name="cover_mode_visualizer_on">Visualizer On</string>
+    <string name="widget_compact_name">Vesper Mini Bar</string>
+    <string name="widget_compact_description">Slim one-row playback strip with artwork, track info, skip, and love controls.</string>
+    <string name="widget_hub_name">Vesper Quick Hub</string>
+    <string name="widget_hub_description">Now playing controls paired with one-tap Shuffle Music, Loved, Videos, and Library shortcuts.</string>
+    <string name="widget_action_shuffle">Shuffle</string>
+    <string name="widget_action_loved">Loved</string>
+    <string name="widget_action_videos">Videos</string>
+    <string name="widget_action_open">Library</string>
+    <string name="cd_shuffle_toggle">Toggle shuffle</string>
+    <string name="cd_repeat_toggle">Cycle repeat mode</string>
 </resources>

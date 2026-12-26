@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -80,42 +81,41 @@ fun VesperGlassDock(
     backdropState: VesperBackdropState? = null
 ) {
     val colors = VesperTheme.colors
-    val spacing = VesperTheme.spacing
-    val dockShape = RoundedCornerShape(999.dp)
+    val dockShape = RoundedCornerShape(28.dp)
 
     val (orbIcon, orbCd) = contextualOrbVisual(activeTab)
 
     Row(
         modifier = modifier
             .navigationBarsPadding()
-            .padding(horizontal = spacing.screenMargin, vertical = spacing.sm)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("vesper_glass_dock"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(
             modifier = Modifier
                 .shadow(
-                    elevation = 3.dp,
+                    elevation = 6.dp,
                     shape = dockShape,
                     ambientColor = colors.glassShadow,
                     spotColor = colors.glassShadow
                 )
                 .clip(dockShape)
+                .border(0.7.dp, colors.divider.copy(alpha = 0.30f), dockShape)
         ) {
             VesperBackdropBlurBackground(
                 backdropState = backdropState,
                 shape = dockShape,
-                tintColor = colors.glassDock,
-                fallbackTintColor = colors.glassDockFallback,
-                blurRadius = 20.dp,
+                tintColor = colors.panelElevated.copy(alpha = 0.88f),
+                fallbackTintColor = colors.panelElevated.copy(alpha = 0.92f),
                 modifier = Modifier.matchParentSize()
             )
 
             Row(
-                modifier = Modifier.padding(horizontal = spacing.xxs + 2.dp, vertical = spacing.xxs + 2.dp),
+                modifier = Modifier.padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.xxs)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 GlassDockItem(
                     icon = Icons.Rounded.Home,
@@ -408,12 +408,13 @@ private fun GlassActionOrb(
             .scale(scale)
             .size(56.dp)
             .shadow(
-                elevation = 3.dp,
+                elevation = 6.dp,
                 shape = CircleShape,
                 ambientColor = colors.glassShadow,
                 spotColor = colors.glassShadow
             )
             .clip(CircleShape)
+            .border(0.7.dp, colors.divider.copy(alpha = 0.30f), CircleShape)
             .testTag("dock_action_orb")
             .semantics { this.contentDescription = contentDescription }
             .clickable(
@@ -426,9 +427,8 @@ private fun GlassActionOrb(
         VesperBackdropBlurBackground(
             backdropState = backdropState,
             shape = CircleShape,
-            tintColor = colors.glassActionOrb,
-            fallbackTintColor = colors.glassDockFallback,
-            blurRadius = 20.dp,
+            tintColor = colors.panelElevated.copy(alpha = 0.88f),
+            fallbackTintColor = colors.panelElevated.copy(alpha = 0.92f),
             modifier = Modifier.matchParentSize()
         )
         Icon(

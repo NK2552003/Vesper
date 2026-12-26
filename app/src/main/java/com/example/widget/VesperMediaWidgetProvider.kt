@@ -6,9 +6,11 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.RemoteViews
+import androidx.media3.common.Player
 import com.example.MainActivity
 import com.example.R
 import com.example.data.FavoriteMediaRepository
@@ -22,9 +24,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Interactive Android Home Screen Media Widget for Vesper.
- * Displays active media artwork (or rendered 3D vinyl fallback), title, artist/status,
- * playback progress bar, Play/Pause, Previous, Next, and Favorite toggle controls.
+ * Interactive 4x2 Android Home Screen Media Widget for Vesper.
+ * Displays active media artwork (or rendered vinyl fallback), title, artist/status,
+ * playback progress bar, Shuffle, Previous, Play/Pause, Next, Repeat, and Favorite controls,
+ * and keeps all 3 Vesper widget families synchronized in real time.
  */
 class VesperMediaWidgetProvider : AppWidgetProvider() {
 
@@ -55,7 +58,7 @@ class VesperMediaWidgetProvider : AppWidgetProvider() {
                     player.seekToNext()
                     requestUpdate(context)
                 } else {
-                    sendBroadcastActionToApp(context, action)
+                    sendActionToApp(context, action)
                 }
             }
             ACTION_PREV -> {
@@ -67,7 +70,29 @@ class VesperMediaWidgetProvider : AppWidgetProvider() {
                     player.seekTo(0L)
                     requestUpdate(context)
                 } else {
-                    sendBroadcastActionToApp(context, action)
+                    sendActionToApp(context, action)
+                }
+            }
+            ACTION_TOGGLE_SHUFFLE -> {
+                val player = VesperPlayerHolder.peekPlayer()
+                if (player != null && player.mediaItemCount > 0) {
+                    player.shuffleModeEnabled = !player.shuffleModeEnabled
+                    requestUpdate(context)
+                } else {
+                    sendActionToApp(context, ACTION_WIDGET_SHUFFLE_MUSIC)
+                }
+            }
+            ACTION_CYCLE_REPEAT -> {
+                val player = VesperPlayerHolder.peekPlayer()
+                if (player != null && player.mediaItemCount > 0) {
+                    player.repeatMode = when (player.repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                    requestUpdate(context)
+                } else {
+                    launchMainApp(context)
                 }
             }
             ACTION_TOGGLE_FAVORITE -> {
@@ -95,11 +120,7 @@ class VesperMediaWidgetProvider : AppWidgetProvider() {
                 }
             }
             ACTION_REFRESH -> {
-                val manager = AppWidgetManager.getInstance(context)
-                val ids = manager.getAppWidgetIds(ComponentName(context, VesperMediaWidgetProvider::class.java))
-                if (ids.isNotEmpty()) {
-                    updateAllWidgets(context, manager, ids)
-                }
+                requestUpdate(context)
             }
         }
     }
@@ -111,7 +132,7 @@ class VesperMediaWidgetProvider : AppWidgetProvider() {
         runCatching { context.startActivity(intent) }
     }
 
-    private fun sendBroadcastActionToApp(context: Context, action: String) {
+    private fun sendActionToApp(context: Context, action: String) {
         val intent = Intent(context, MainActivity::class.java).apply {
             this.action = action
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -124,7 +145,14 @@ class VesperMediaWidgetProvider : AppWidgetProvider() {
         const val ACTION_NEXT = "com.example.widget.ACTION_NEXT"
         const val ACTION_PREV = "com.example.widget.ACTION_PREV"
         const val ACTION_TOGGLE_FAVORITE = "com.example.widget.ACTION_TOGGLE_FAVORITE"
+        const val ACTION_TOGGLE_SHUFFLE = "com.example.widget.ACTION_TOGGLE_SHUFFLE"
+        const val ACTION_CYCLE_REPEAT = "com.example.widget.ACTION_CYCLE_REPEAT"
         const val ACTION_REFRESH = "com.example.widget.ACTION_REFRESH"
+
+        // Quick Hub deep-link intents handled by MainActivity
+        const val ACTION_WIDGET_SHUFFLE_MUSIC = "com.example.widget.ACTION_WIDGET_SHUFFLE_MUSIC"
+        const val ACTION_WIDGET_OPEN_LOVED = "com.example.widget.ACTION_WIDGET_OPEN_LOVED"
+        const val ACTION_WIDGET_OPEN_VIDEOS = "com.example.widget.ACTION_WIDGET_OPEN_VIDEOS"
 
         private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -138,6 +166,17 @@ class VesperMediaWidgetProvider : AppWidgetProvider() {
             val durationMs: Long = 0L,
             val isFavorite: Boolean = false,
             val artworkBytes: ByteArray? = null
+        )
+
+        internal data class ResolvedWidgetRenderState(
+            val title: String,
+            val subtitle: String,
+            val isPlaying: Boolean,
+            val progressPermille: Int,
+            val isFavorite: Boolean,
+            val shuffleEnabled: Boolean,
+            val repeatActive: Boolean,
+            val artBitmap: Bitmap?
         )
 
         @Volatile
@@ -176,25 +215,35 @@ class VesperMediaWidgetProvider : AppWidgetProvider() {
             runCatching {
                 val appContext = context.applicationContext
                 val manager = AppWidgetManager.getInstance(appContext)
-                val ids = manager.getAppWidgetIds(
+                val fullIds = manager.getAppWidgetIds(
                     ComponentName(appContext, VesperMediaWidgetProvider::class.java)
                 )
-                if (ids.isNotEmpty()) {
-                    updateAllWidgets(appContext, manager, ids)
+                if (fullIds.isNotEmpty()) {
+                    updateAllWidgets(appContext, manager, fullIds)
+                }
+                val compactIds = manager.getAppWidgetIds(
+                    ComponentName(appContext, VesperCompactWidgetProvider::class.java)
+                )
+                if (compactIds.isNotEmpty()) {
+                    VesperCompactWidgetProvider.updateAllWidgets(appContext, manager, compactIds)
+                }
+                val hubIds = manager.getAppWidgetIds(
+                    ComponentName(appContext, VesperQuickHubWidgetProvider::class.java)
+                )
+                if (hubIds.isNotEmpty()) {
+                    VesperQuickHubWidgetProvider.updateAllWidgets(appContext, manager, hubIds)
                 }
             }
         }
 
-        private fun updateAllWidgets(
-            context: Context,
-            manager: AppWidgetManager,
-            widgetIds: IntArray
-        ) {
+        internal fun resolveRenderState(context: Context): ResolvedWidgetRenderState {
             val player = VesperPlayerHolder.peekPlayer()
             val snap = latestSnapshot
             val isPlaying = player?.isPlaying ?: snap.isPlaying
             val positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: snap.positionMs
             val durationMs = player?.duration?.takeIf { it > 0L } ?: snap.durationMs
+            val shuffleEnabled = player?.shuffleModeEnabled ?: false
+            val repeatActive = (player?.repeatMode ?: Player.REPEAT_MODE_OFF) != Player.REPEAT_MODE_OFF
 
             val title = snap.title.ifBlank {
                 player?.currentMediaItem?.mediaMetadata?.title?.toString()
@@ -218,31 +267,78 @@ class VesperMediaWidgetProvider : AppWidgetProvider() {
                 }
             }.getOrNull()
 
+            return ResolvedWidgetRenderState(
+                title = title,
+                subtitle = subtitle,
+                isPlaying = isPlaying,
+                progressPermille = progressPermille,
+                isFavorite = snap.isFavorite,
+                shuffleEnabled = shuffleEnabled,
+                repeatActive = repeatActive,
+                artBitmap = artBitmap
+            )
+        }
+
+        internal fun openAppPendingIntent(
+            context: Context,
+            requestCode: Int,
+            action: String? = null
+        ): PendingIntent {
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
+                if (action != null) this.action = action
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
-            val openAppPending = PendingIntent.getActivity(
+            return PendingIntent.getActivity(
                 context,
-                100,
+                requestCode,
                 openAppIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+        }
+
+        internal fun actionPendingIntent(context: Context, action: String, requestCode: Int): PendingIntent {
+            val intent = Intent(context, VesperMediaWidgetProvider::class.java).apply {
+                this.action = action
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
+        private fun updateAllWidgets(
+            context: Context,
+            manager: AppWidgetManager,
+            widgetIds: IntArray
+        ) {
+            val state = resolveRenderState(context)
+            val openAppPending = openAppPendingIntent(context, requestCode = 100)
 
             widgetIds.forEach { widgetId ->
                 val views = RemoteViews(context.packageName, R.layout.widget_vesper_player)
-                views.setTextViewText(R.id.widget_title, title)
-                views.setTextViewText(R.id.widget_subtitle, subtitle)
-                views.setProgressBar(R.id.widget_progress, 1000, progressPermille, false)
+                views.setTextViewText(R.id.widget_title, state.title)
+                views.setTextViewText(R.id.widget_subtitle, state.subtitle)
+                views.setProgressBar(R.id.widget_progress, 1000, state.progressPermille, false)
                 views.setImageViewResource(
                     R.id.widget_btn_play_pause,
-                    if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
+                    if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
                 )
                 views.setImageViewResource(
                     R.id.widget_btn_favorite,
-                    if (snap.isFavorite) R.drawable.ic_widget_heart_filled else R.drawable.ic_widget_heart_outline
+                    if (state.isFavorite) R.drawable.ic_widget_heart_filled else R.drawable.ic_widget_heart_outline
                 )
-                if (artBitmap != null) {
-                    views.setImageViewBitmap(R.id.widget_artwork, artBitmap)
+                views.setImageViewResource(
+                    R.id.widget_btn_shuffle,
+                    if (state.shuffleEnabled) R.drawable.ic_widget_shuffle_active else R.drawable.ic_widget_shuffle
+                )
+                views.setImageViewResource(
+                    R.id.widget_btn_repeat,
+                    if (state.repeatActive) R.drawable.ic_widget_repeat_active else R.drawable.ic_widget_repeat
+                )
+                if (state.artBitmap != null) {
+                    views.setImageViewBitmap(R.id.widget_artwork, state.artBitmap)
                 } else {
                     views.setImageViewResource(R.id.widget_artwork, R.drawable.ic_splash_logo)
                 }
@@ -253,21 +349,11 @@ class VesperMediaWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.widget_btn_prev, actionPendingIntent(context, ACTION_PREV, 102))
                 views.setOnClickPendingIntent(R.id.widget_btn_next, actionPendingIntent(context, ACTION_NEXT, 103))
                 views.setOnClickPendingIntent(R.id.widget_btn_favorite, actionPendingIntent(context, ACTION_TOGGLE_FAVORITE, 104))
+                views.setOnClickPendingIntent(R.id.widget_btn_shuffle, actionPendingIntent(context, ACTION_TOGGLE_SHUFFLE, 105))
+                views.setOnClickPendingIntent(R.id.widget_btn_repeat, actionPendingIntent(context, ACTION_CYCLE_REPEAT, 106))
 
                 manager.updateAppWidget(widgetId, views)
             }
-        }
-
-        private fun actionPendingIntent(context: Context, action: String, requestCode: Int): PendingIntent {
-            val intent = Intent(context, VesperMediaWidgetProvider::class.java).apply {
-                this.action = action
-            }
-            return PendingIntent.getBroadcast(
-                context,
-                requestCode,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
         }
     }
 }

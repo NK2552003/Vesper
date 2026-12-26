@@ -57,6 +57,9 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
+import android.content.Intent
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
@@ -77,17 +80,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -208,7 +213,11 @@ fun NowPlayingAudioScreen(
         MutableStateFlow(PlaybackProgress(playback.positionMs, playback.bufferedPositionMs, playback.durationMs))
     }
 
+    val haptic = LocalHapticFeedback.current
     var activeTab by remember { mutableStateOf(AudioStageTab.ARTWORK) }
+    // Visualizer starts HIDDEN; single-tap on album art toggles visualizer, long-press toggles full album cover!
+    var showVisualizer by remember { mutableStateOf(false) }
+    var isFullCoverMode by remember { mutableStateOf(false) }
 
     val initialArt = remember(playback.mediaUri, cachedThumbnailPath) {
         LibraryRepository.getCachedArtworkSync(playback.mediaUri, cachedThumbnailPath)
@@ -224,6 +233,34 @@ fun NowPlayingAudioScreen(
             cachedPath = cachedThumbnailPath
         )
     }
+    // Pre-downscaled 24x24 ambient bitmap replaces expensive 64dp GPU RenderEffect blur -> zero slide lag!
+    val ambientBitmap = remember(artworkBitmap) {
+        artworkBitmap?.let { bmp ->
+            runCatching { Bitmap.createScaledBitmap(bmp, 24, 24, true) }.getOrNull()
+        }
+    }
+
+    val shareCurrentTrack: () -> Unit = {
+        val uri = playback.mediaUri
+        if (uri != null) {
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                if (playback.isNetworkStream) {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, uri.toString())
+                } else {
+                    type = "audio/*"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                putExtra(Intent.EXTRA_SUBJECT, playback.title)
+            }
+            runCatching {
+                context.startActivity(
+                    Intent.createChooser(shareIntent, context.getString(R.string.share_media_chooser_title))
+                )
+            }
+        }
+    }
 
     // Back closes active overlays/tabs cleanly, then minimizes to floating Mini Player
     BackHandler {
@@ -232,6 +269,7 @@ fun NowPlayingAudioScreen(
             overlay.activeSheet != ActivePlayerSheet.NONE -> onDismissSheet()
             overlay.isPlaylistVisible -> onDismissPlaylist()
             activeTab != AudioStageTab.ARTWORK -> activeTab = AudioStageTab.ARTWORK
+            isFullCoverMode -> isFullCoverMode = false
             else -> onMinimize()
         }
     }
@@ -244,18 +282,18 @@ fun NowPlayingAudioScreen(
     ) {
         val isWideLayout = maxWidth >= 720.dp
 
-        // Apple Music diffused ambient backdrop behind the stage
+        // Ultra-fast diffused ambient backdrop (pre-downscaled 24x24 bitmap, zero per-frame GPU blur lag)
         Box(modifier = Modifier.fillMaxSize()) {
-            val bmp = artworkBitmap
+            val bmp = ambientBitmap
             if (bmp != null) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Medium,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(0.32f)
-                        .blur(64.dp)
+                        .alpha(0.34f)
                 )
             }
             Box(
@@ -318,15 +356,8 @@ fun NowPlayingAudioScreen(
 
                     NowPlayingTopBar(
                         playback = playback,
-                        isPlaylistVisible = overlay.isPlaylistVisible || activeTab == AudioStageTab.QUEUE,
                         onMinimize = onMinimize,
-                        onTogglePlaylist = {
-                            if (isWideLayout) {
-                                onTogglePlaylist()
-                            } else {
-                                activeTab = if (activeTab == AudioStageTab.QUEUE) AudioStageTab.ARTWORK else AudioStageTab.QUEUE
-                            }
-                        },
+                        onShare = shareCurrentTrack,
                         onOpenInfo = { onOpenSheet(ActivePlayerSheet.VIDEO_INFO) }
                     )
 
@@ -340,32 +371,58 @@ fun NowPlayingAudioScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(spacing.xl)
                         ) {
-                            // Left Stage: Vinyl / Artwork + Real-time Visualizer
+                            // Left Stage: Vinyl Cover Jacket + Tap-to-reveal Real-time Visualizer
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxHeight(),
+                                    .fillMaxHeight()
+                                    .pointerInput(playback.canSkipNext, playback.canSkipPrevious) {
+                                        var dragX = 0f
+                                        detectHorizontalDragGestures(
+                                            onDragEnd = {
+                                                if (dragX < -90f && playback.canSkipNext) onNextTrack()
+                                                else if (dragX > 90f && playback.canSkipPrevious) onPreviousTrack()
+                                                dragX = 0f
+                                            },
+                                            onHorizontalDrag = { _, amt -> dragX += amt }
+                                        )
+                                    },
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 NowPlayingArtworkStage(
                                     artwork = artworkBitmap,
                                     isPlaying = playback.isPlaying,
+                                    fullCoverMode = isFullCoverMode,
+                                    onTap = { showVisualizer = !showVisualizer },
+                                    onLongPress = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        isFullCoverMode = !isFullCoverMode
+                                    },
                                     modifier = Modifier
-                                        .widthIn(max = 350.dp)
+                                        .widthIn(max = 360.dp)
                                         .fillMaxWidth()
                                 )
-                                Spacer(modifier = Modifier.height(18.dp))
-                                RealTimeVisualizerView(
-                                    spectrumBandsFlow = spectrumBandsFlow,
-                                    isPlaying = playback.isPlaying,
-                                    accentColor = colors.accent,
-                                    secondaryColor = colors.textSecondary,
-                                    modifier = Modifier
-                                        .widthIn(max = 320.dp)
-                                        .fillMaxWidth()
-                                        .height(34.dp)
-                                )
+                                AnimatedVisibility(
+                                    visible = showVisualizer,
+                                    enter = fadeIn(tween(200)),
+                                    exit = fadeOut(tween(150))
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Spacer(modifier = Modifier.height(16.dp))
+                                        RealTimeVisualizerView(
+                                            spectrumBandsFlow = spectrumBandsFlow,
+                                            isPlaying = playback.isPlaying,
+                                            accentColor = colors.accent,
+                                            secondaryColor = colors.textSecondary,
+                                            modifier = Modifier
+                                                .widthIn(max = 320.dp)
+                                                .fillMaxWidth()
+                                                .height(34.dp)
+                                                .testTag("now_playing_visualizer_container")
+                                        )
+                                    }
+                                }
                             }
 
                             // Right Stage: Lyrics OR Controls
@@ -416,7 +473,14 @@ fun NowPlayingAudioScreen(
                                     AppleMusicBottomToolbar(
                                         playback = playback,
                                         activeTab = activeTab,
-                                        onSelectTab = { activeTab = it },
+                                        isQueueHighlighted = overlay.isPlaylistVisible,
+                                        onSelectTab = { tab ->
+                                            if (tab == AudioStageTab.QUEUE) {
+                                                onTogglePlaylist()
+                                            } else {
+                                                activeTab = tab
+                                            }
+                                        },
                                         onOpenSpeed = { onOpenSheet(ActivePlayerSheet.SPEED) },
                                         onToggleQuickSettings = onToggleQuickSettings,
                                         onCloseMedia = onCloseMedia
@@ -453,42 +517,70 @@ fun NowPlayingAudioScreen(
                                 ) { tab ->
                                     when (tab) {
                                         AudioStageTab.ARTWORK -> {
-                                            val showVisualizer = stageMaxHeight >= 110.dp
-                                            val visualizerHeight = if (stageMaxHeight >= 160.dp) 30.dp else 20.dp
-                                            val gapHeight = if (stageMaxHeight >= 160.dp) 14.dp else 6.dp
-                                            val maxArtHeight = (
-                                                stageMaxHeight - if (showVisualizer) (visualizerHeight + gapHeight) else 0.dp
-                                            ).coerceAtLeast(64.dp)
-                                            // VesperVinylArtwork uses aspectRatio(1.36f) -> width <= height * 1.36f
-                                            val widthBoundByHeight = maxArtHeight * 1.36f
+                                            val canShowVis = showVisualizer
+                                            val visualizerHeight = when {
+                                                stageMaxHeight >= 180.dp -> 32.dp
+                                                stageMaxHeight >= 110.dp -> 22.dp
+                                                else -> 16.dp
+                                            }
+                                            val gapHeight = if (stageMaxHeight >= 180.dp) 14.dp else 4.dp
+                                            val reservedForVis = if (canShowVis) (visualizerHeight + gapHeight) else 0.dp
+                                            val maxArtHeight = (stageMaxHeight - reservedForVis).coerceAtLeast(24.dp)
+                                            // VesperVinylArtwork uses aspectRatio(1.26f) -> width <= height * 1.26f
+                                            val widthBoundByHeight = maxArtHeight * 1.26f
                                             val targetArtWidth = minOf(
-                                                stageMaxWidth * 0.88f,
-                                                292.dp,
+                                                stageMaxWidth * 0.92f,
+                                                324.dp,
                                                 widthBoundByHeight
-                                            ).coerceAtLeast(88.dp)
+                                            ).coerceAtLeast(24.dp)
 
                                             Column(
-                                                modifier = Modifier.fillMaxSize(),
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .pointerInput(playback.canSkipNext, playback.canSkipPrevious) {
+                                                        var dragX = 0f
+                                                        detectHorizontalDragGestures(
+                                                            onDragEnd = {
+                                                                if (dragX < -90f && playback.canSkipNext) onNextTrack()
+                                                                else if (dragX > 90f && playback.canSkipPrevious) onPreviousTrack()
+                                                                dragX = 0f
+                                                            },
+                                                            onHorizontalDrag = { _, amt -> dragX += amt }
+                                                        )
+                                                    },
                                                 horizontalAlignment = Alignment.CenterHorizontally,
                                                 verticalArrangement = Arrangement.Center
                                             ) {
                                                 NowPlayingArtworkStage(
                                                     artwork = artworkBitmap,
                                                     isPlaying = playback.isPlaying,
+                                                    fullCoverMode = isFullCoverMode,
+                                                    onTap = { showVisualizer = !showVisualizer },
+                                                    onLongPress = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        isFullCoverMode = !isFullCoverMode
+                                                    },
                                                     modifier = Modifier.width(targetArtWidth)
                                                 )
-                                                if (showVisualizer) {
-                                                    Spacer(modifier = Modifier.height(gapHeight))
-                                                    RealTimeVisualizerView(
-                                                        spectrumBandsFlow = spectrumBandsFlow,
-                                                        isPlaying = playback.isPlaying,
-                                                        accentColor = colors.accent,
-                                                        secondaryColor = colors.textSecondary,
-                                                        modifier = Modifier
-                                                            .widthIn(max = 280.dp)
-                                                            .fillMaxWidth(0.82f)
-                                                            .height(visualizerHeight)
-                                                    )
+                                                AnimatedVisibility(
+                                                    visible = canShowVis,
+                                                    enter = fadeIn(tween(200)),
+                                                    exit = fadeOut(tween(150))
+                                                ) {
+                                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                        Spacer(modifier = Modifier.height(gapHeight))
+                                                        RealTimeVisualizerView(
+                                                            spectrumBandsFlow = spectrumBandsFlow,
+                                                            isPlaying = playback.isPlaying,
+                                                            accentColor = colors.accent,
+                                                            secondaryColor = colors.textSecondary,
+                                                            modifier = Modifier
+                                                                .widthIn(max = 280.dp)
+                                                                .fillMaxWidth(0.84f)
+                                                                .height(visualizerHeight)
+                                                                .testTag("now_playing_visualizer_container")
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -678,9 +770,8 @@ fun NowPlayingAudioScreen(
 @Composable
 private fun NowPlayingTopBar(
     playback: PlaybackSnapshot,
-    isPlaylistVisible: Boolean,
     onMinimize: () -> Unit,
-    onTogglePlaylist: () -> Unit,
+    onShare: () -> Unit,
     onOpenInfo: () -> Unit
 ) {
     val colors = VesperTheme.colors
@@ -727,15 +818,18 @@ private fun NowPlayingTopBar(
             }
         }
 
+        // Single clean right-side utility pair (Share + Track Info) — zero duplicate Queue button!
         Row(verticalAlignment = Alignment.CenterVertically) {
-            VesperIconButtonWithTooltip(
-                icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                contentDescription = stringResource(R.string.cd_playlist),
-                tooltipText = stringResource(R.string.playlist_title),
-                tint = if (isPlaylistVisible) colors.accent else colors.textSecondary,
-                onClick = onTogglePlaylist,
-                testTag = "now_playing_playlist_button"
-            )
+            if (playback.mediaUri != null) {
+                VesperIconButtonWithTooltip(
+                    icon = Icons.Rounded.Share,
+                    contentDescription = stringResource(R.string.cd_share_media),
+                    tooltipText = stringResource(R.string.cd_share_media),
+                    tint = colors.textSecondary,
+                    onClick = onShare,
+                    testTag = "now_playing_share_button"
+                )
+            }
             VesperIconButtonWithTooltip(
                 icon = Icons.Rounded.Info,
                 contentDescription = stringResource(R.string.video_info_title),
@@ -752,23 +846,29 @@ private fun NowPlayingTopBar(
 private fun NowPlayingArtworkStage(
     artwork: Bitmap?,
     isPlaying: Boolean,
+    fullCoverMode: Boolean = false,
+    onTap: (() -> Unit)? = null,
+    onLongPress: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val artScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.94f,
+        targetValue = if (isPlaying) 1f else 0.95f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
         ),
         label = "now_playing_artwork_scale"
     )
 
-    // Always render the collector 3D rotating Vinyl LP Sleeve:
-    // - When album art exists, embed the album art inside the rotating vinyl center label!
-    // - When no album art exists, render the brushed iridescent metallic center label!
+    // Redesigned cover jacket + peeking spinning vinyl disc:
+    // - Tap toggles real-time spectrum visualizer
+    // - Long press toggles full square cover art / collector sleeve showcase
     VesperVinylArtwork(
         isPlaying = isPlaying,
         centerArt = artwork,
+        fullCoverMode = fullCoverMode,
+        onTap = onTap,
+        onLongPress = onLongPress,
         modifier = modifier
             .scale(artScale)
             .testTag("now_playing_artwork")
@@ -1187,11 +1287,12 @@ private fun AppleMusicBottomToolbar(
     onSelectTab: (AudioStageTab) -> Unit,
     onOpenSpeed: () -> Unit,
     onToggleQuickSettings: () -> Unit,
-    onCloseMedia: () -> Unit
+    onCloseMedia: () -> Unit,
+    isQueueHighlighted: Boolean = false
 ) {
     val colors = VesperTheme.colors
     val lyricsActive = activeTab == AudioStageTab.LYRICS
-    val queueActive = activeTab == AudioStageTab.QUEUE
+    val queueActive = activeTab == AudioStageTab.QUEUE || isQueueHighlighted
 
     Row(
         modifier = Modifier.fillMaxWidth(),

@@ -1,9 +1,11 @@
 package com.example.playback
 
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -18,8 +20,11 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionToken
 import com.example.MainActivity
+import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * Shared process-scoped holder for ExoPlayer and MediaSession with explicit UI reference counting.
@@ -34,6 +39,9 @@ object VesperPlayerHolder {
 
     @Volatile
     private var mediaSession: MediaSession? = null
+
+    @Volatile
+    private var controllerFuture: ListenableFuture<MediaController>? = null
 
     val audioDelayProcessor: AudioDelayProcessor = AudioDelayProcessor()
     val spectrumProcessor: RealTimeSpectrumAudioProcessor = RealTimeSpectrumAudioProcessor()
@@ -143,6 +151,46 @@ object VesperPlayerHolder {
     }
 
     @Synchronized
+    fun connectPlaybackService(context: Context, promoteForeground: Boolean = true) {
+        val appContext = context.applicationContext
+        getOrCreateSession(appContext)
+        // Bind Media3 MediaController to VesperPlaybackService so Android SystemUI
+        // registers the session and posts both the notification panel & lock-screen media card.
+        if (controllerFuture == null) {
+            runCatching {
+                val token = SessionToken(
+                    appContext,
+                    ComponentName(appContext, VesperPlaybackService::class.java)
+                )
+                controllerFuture = MediaController.Builder(appContext, token).buildAsync()
+            }
+        }
+        val serviceIntent = Intent(appContext, VesperPlaybackService::class.java)
+        runCatching {
+            if (promoteForeground) {
+                ContextCompat.startForegroundService(appContext, serviceIntent)
+            } else {
+                appContext.startService(serviceIntent)
+            }
+        }.onFailure {
+            runCatching { appContext.startService(serviceIntent) }
+        }
+    }
+
+    @Synchronized
+    fun disconnectPlaybackService(context: Context? = null) {
+        controllerFuture?.let { future ->
+            runCatching { MediaController.releaseFuture(future) }
+        }
+        controllerFuture = null
+        context?.applicationContext?.let { appContext ->
+            runCatching {
+                appContext.stopService(Intent(appContext, VesperPlaybackService::class.java))
+            }
+        }
+    }
+
+    @Synchronized
     fun onUiAttached() {
         activeUiClients += 1
     }
@@ -158,6 +206,8 @@ object VesperPlayerHolder {
 
     @Synchronized
     fun releaseSessionAndPlayerIfDetached() {
+        controllerFuture?.let { runCatching { MediaController.releaseFuture(it) } }
+        controllerFuture = null
         mediaSession?.release()
         mediaSession = null
         if (activeUiClients == 0) {
@@ -174,6 +224,8 @@ object VesperPlayerHolder {
             player.playbackState != Player.STATE_IDLE &&
             player.playbackState != Player.STATE_ENDED
         if (!isActivelyPlaying) {
+            controllerFuture?.let { runCatching { MediaController.releaseFuture(it) } }
+            controllerFuture = null
             mediaSession?.release()
             mediaSession = null
             player.release()
@@ -183,6 +235,8 @@ object VesperPlayerHolder {
 
     @Synchronized
     fun forceReleaseAll() {
+        controllerFuture?.let { runCatching { MediaController.releaseFuture(it) } }
+        controllerFuture = null
         mediaSession?.release()
         mediaSession = null
         exoPlayer?.release()

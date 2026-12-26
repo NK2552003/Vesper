@@ -721,6 +721,30 @@ class PlayerViewModel(
         showControlsTemporarily()
     }
 
+    fun shuffleAllMusic() {
+        val audioItems = uiState.value.library.mediaItems
+            .filter { it.mediaKind == MediaKind.AUDIO.name }
+            .shuffled()
+        if (audioItems.isEmpty()) {
+            showLibraryStatus("No audio files indexed yet")
+            return
+        }
+        val queue = audioItems.map { item ->
+            PlaylistItem(
+                uri = Uri.parse(item.uriString),
+                title = item.title,
+                mediaKind = MediaKind.AUDIO,
+                isNetworkStream = false
+            )
+        }
+        resetOverlaysForPlayback(keepMinimized = false)
+        engine.openPlaylistItems(queue, startIndex = 0)
+        if (!engine.state.value.isShuffleEnabled) {
+            engine.toggleShuffle()
+        }
+        showControlsTemporarily()
+    }
+
     fun playNextLibraryItem(item: LibraryMediaEntity) {
         val kind = MediaKind.entries.firstOrNull { it.name == item.mediaKind } ?: MediaKind.VIDEO
         val entry = PlaylistItem(

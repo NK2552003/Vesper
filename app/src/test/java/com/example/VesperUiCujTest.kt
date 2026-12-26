@@ -65,17 +65,18 @@ class VesperUiCujTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun `WelcomeScreen displays Continue Watching, folder-wise Folders grid, and Recently Played without duplicate hero`() {
+    fun `WelcomeScreen displays Continue Watching, folder-wise Folders grid, Recently Added, and Global Search without duplicate Recently Played`() {
         var openedFolderKey: String? = null
         var cycledTheme = false
         var openedRecentUri: String? = null
+        var shuffledMusic = false
         val sampleFolders = listOf(
             LibraryFolderEntity(
                 treeUriString = "content://tree/movies",
                 displayName = "Movies",
                 addedAtMs = 1_000L,
                 lastScannedAtMs = 2_000L,
-                itemCount = 1
+                itemCount = 2
             )
         )
         val sampleLibraryMedia = listOf(
@@ -83,7 +84,15 @@ class VesperUiCujTest {
                 uriString = "content://media/1",
                 folderTreeUri = "content://tree/movies",
                 title = "Alpine 8K HDR",
-                mediaKind = MediaKind.VIDEO.name
+                mediaKind = MediaKind.VIDEO.name,
+                dateModifiedMs = 3_000L
+            ),
+            LibraryMediaEntity(
+                uriString = "content://media/2",
+                folderTreeUri = "content://tree/movies",
+                title = "Nocturne FLAC",
+                mediaKind = MediaKind.AUDIO.name,
+                dateModifiedMs = 4_000L
             )
         )
         val sampleRecents = listOf(
@@ -120,25 +129,34 @@ class VesperUiCujTest {
                     onOpenRecentClick = { openedRecentUri = it.uriString },
                     onRemoveRecentClick = {},
                     onClearRecentsClick = {},
-                    onCycleThemeClick = { cycledTheme = true }
+                    onCycleThemeClick = { cycledTheme = true },
+                    onShuffleMusicClick = { shuffledMusic = true }
                 )
             }
         }
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("continue_watching_section").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("continue_watching_card").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.onAllNodesWithTag("continue_watching_card")[0].assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("home_shuffle_music_button").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("home_folders_section").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_folder_card").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("home_recently_added_section").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_floating_header").assertIsDisplayed()
         composeTestRule.onNodeWithTag("theme_mode_toggle_button").assertIsDisplayed().performClick()
-        composeTestRule.onNodeWithTag("recently_played_grid").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_search_toggle_button").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("home_global_search_input").assertIsDisplayed()
+
+        // Duplicate bottom Recently Played section and hero button must NOT exist
+        composeTestRule.onNodeWithTag("recently_played_grid").assertDoesNotExist()
         composeTestRule.onNodeWithTag("welcome_open_file_button").assertDoesNotExist()
         composeTestRule.waitForIdle()
 
         assertEquals("content://video/blade", openedRecentUri)
         assertEquals("${com.example.data.LibraryLogic.TREE_NODE_PREFIX}Movies", openedFolderKey)
         assertTrue(cycledTheme)
+        assertTrue(shuffledMusic)
     }
 
     @Test
@@ -936,8 +954,17 @@ class VesperUiCujTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("now_playing_screen").assertIsDisplayed()
+        // No duplicate Queue icon in top bar, Share action available, visualizer hidden until cover tap
+        composeTestRule.onNodeWithTag("now_playing_playlist_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("now_playing_quick_settings_button").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("now_playing_artwork").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("now_playing_share_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("now_playing_visualizer_container").assertDoesNotExist()
+
+        // Tap artwork cover -> reveals live visualizer
+        composeTestRule.onNodeWithTag("now_playing_artwork").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("now_playing_visualizer_container").assertIsDisplayed()
+
         composeTestRule.onNodeWithTag("now_playing_title").assertIsDisplayed()
         composeTestRule.onNodeWithTag("now_playing_play_pause_button").performClick()
         composeTestRule.onNodeWithTag("now_playing_shuffle_button").performClick()
@@ -1237,5 +1264,47 @@ class VesperUiCujTest {
         composeTestRule.onNodeWithTag("settings_auto_rotate_switch").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertEquals(false, autoRotate)
+    }
+
+    @Test
+    fun `HomeFolderDetailView displays nested subfolders in a top-to-bottom vertical grid`() {
+        var selectedFolder by mutableStateOf<String?>(
+            "${com.example.data.LibraryLogic.TREE_NODE_PREFIX}WhatsApp Business"
+        )
+        val folders = listOf(
+            LibraryFolderEntity("ms://WhatsApp Business/Videos", "WhatsApp Business/Videos", 1L, 2L, 1),
+            LibraryFolderEntity("ms://WhatsApp Business/Audio", "WhatsApp Business/Audio", 1L, 2L, 1)
+        )
+        val items = listOf(
+            LibraryMediaEntity("content://w1", "ms://WhatsApp Business/Videos", "Clip 1", MediaKind.VIDEO.name),
+            LibraryMediaEntity("content://w2", "ms://WhatsApp Business/Audio", "Track 1", MediaKind.AUDIO.name)
+        )
+
+        composeTestRule.setContent {
+            VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
+                WelcomeScreen(
+                    isDragHovering = false,
+                    recentMedia = emptyList(),
+                    folders = folders,
+                    libraryMedia = items,
+                    isScanningLibrary = false,
+                    themeMode = ThemeMode.DARK,
+                    onOpenFilesClick = {},
+                    onRescanFoldersClick = {},
+                    onOpenFolderClick = { selectedFolder = it },
+                    onOpenRecentClick = {},
+                    onRemoveRecentClick = {},
+                    onClearRecentsClick = {},
+                    onCycleThemeClick = {},
+                    selectedFolderUri = selectedFolder,
+                    onSelectFolder = { selectedFolder = it }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("home_folder_detail_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("folder_subfolders_section").assertIsDisplayed()
+        assertEquals(2, composeTestRule.onAllNodesWithTag("folder_subfolder_card").fetchSemanticsNodes().size)
     }
 }

@@ -86,7 +86,7 @@ fun VesperMiniPlayerBar(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val context = LocalContext.current
-    val shape = RoundedCornerShape(spacing.cardRadius + spacing.xxs)
+    val shape = RoundedCornerShape(24.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -131,26 +131,24 @@ fun VesperMiniPlayerBar(
             .fillMaxWidth()
             .scale(pressScale)
             .shadow(
-                elevation = 8.dp,
+                elevation = 6.dp,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.35f),
-                spotColor = Color.Black.copy(alpha = 0.40f)
+                ambientColor = colors.glassShadow,
+                spotColor = colors.glassShadow
             )
             .clip(shape)
             .border(
-                width = 0.75.dp,
-                color = colors.divider.copy(alpha = 0.36f),
+                width = 0.7.dp,
+                color = colors.divider.copy(alpha = 0.30f),
                 shape = shape
             )
             .testTag("mini_player_bar")
     ) {
-        // Rich frosted glass card background so the mini player always has a distinct surface
         VesperBackdropBlurBackground(
             backdropState = backdropState,
             shape = shape,
-            tintColor = colors.panelElevated.copy(alpha = 0.86f),
-            fallbackTintColor = colors.panelElevated.copy(alpha = 0.95f),
-            blurRadius = 22.dp,
+            tintColor = colors.panelElevated.copy(alpha = 0.90f),
+            fallbackTintColor = colors.panelElevated.copy(alpha = 0.94f),
             modifier = Modifier.matchParentSize()
         )
 

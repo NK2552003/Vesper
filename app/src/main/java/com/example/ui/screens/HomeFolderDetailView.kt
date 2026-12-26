@@ -14,9 +14,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -35,13 +37,11 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -88,6 +88,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -367,14 +368,27 @@ fun HomeFolderDetailView(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.background)
+            .background(colors.background.copy(alpha = 1f))
             .testTag("home_folder_detail_screen"),
         contentAlignment = Alignment.TopCenter
     ) {
-        // Content scrolls FULL-BLEED behind the translucent floating second header!
+        // Absorb stray empty-space taps without merging child semantics so Home behind never leaks events
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { } }
+        )
+
+        val subfolderColumns = when {
+            maxWidth >= 960.dp -> 4
+            maxWidth >= 640.dp -> 3
+            else -> 2
+        }
+
+        // Content scrolls FULL-BLEED behind the floating second header!
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -456,9 +470,10 @@ fun HomeFolderDetailView(
                         }
 
                         if (childSubfolders.isNotEmpty()) {
-                            item(key = "subfolders_strip", span = { GridItemSpan(maxLineSpan) }) {
-                                SubfoldersCarouselBlock(
+                            item(key = "subfolders_grid", span = { GridItemSpan(maxLineSpan) }) {
+                                SubfoldersVerticalGridBlock(
                                     subfolders = childSubfolders,
+                                    columns = subfolderColumns,
                                     onOpenSubfolder = onOpenSubfolder
                                 )
                             }
@@ -468,18 +483,13 @@ fun HomeFolderDetailView(
                             items = displayedItems,
                             key = { _, item -> item.uriString }
                         ) { index, item ->
-                            VesperStaggeredReveal(
-                                index = index,
-                                modifier = Modifier.animateItem()
-                            ) {
-                                FolderMediaGridCard(
-                                    item = item,
-                                    isFavorite = item.uriString in favoriteUris,
-                                    onToggleFavorite = { onToggleFavoriteItem(item) },
-                                    onClick = { onPlayLibraryItem(displayedItems, index) },
-                                    onOpenContextMenu = { contextItem = item }
-                                )
-                            }
+                            FolderMediaGridCard(
+                                item = item,
+                                isFavorite = item.uriString in favoriteUris,
+                                onToggleFavorite = { onToggleFavoriteItem(item) },
+                                onClick = { onPlayLibraryItem(displayedItems, index) },
+                                onOpenContextMenu = { contextItem = item }
+                            )
                         }
                     }
                 }
@@ -506,9 +516,10 @@ fun HomeFolderDetailView(
                         }
 
                         if (childSubfolders.isNotEmpty()) {
-                            item(key = "subfolders_strip") {
-                                SubfoldersCarouselBlock(
+                            item(key = "subfolders_grid") {
+                                SubfoldersVerticalGridBlock(
                                     subfolders = childSubfolders,
+                                    columns = subfolderColumns,
                                     onOpenSubfolder = onOpenSubfolder
                                 )
                             }
@@ -518,18 +529,13 @@ fun HomeFolderDetailView(
                             items = displayedItems,
                             key = { _, item -> item.uriString }
                         ) { index, item ->
-                            VesperStaggeredReveal(
-                                index = index,
-                                modifier = Modifier.animateItem()
-                            ) {
-                                FolderMediaTileCard(
-                                    item = item,
-                                    isFavorite = item.uriString in favoriteUris,
-                                    onToggleFavorite = { onToggleFavoriteItem(item) },
-                                    onClick = { onPlayLibraryItem(displayedItems, index) },
-                                    onOpenContextMenu = { contextItem = item }
-                                )
-                            }
+                            FolderMediaTileCard(
+                                item = item,
+                                isFavorite = item.uriString in favoriteUris,
+                                onToggleFavorite = { onToggleFavoriteItem(item) },
+                                onClick = { onPlayLibraryItem(displayedItems, index) },
+                                onOpenContextMenu = { contextItem = item }
+                            )
                         }
                     }
                 }
@@ -556,9 +562,10 @@ fun HomeFolderDetailView(
                         }
 
                         if (childSubfolders.isNotEmpty()) {
-                            item(key = "subfolders_strip") {
-                                SubfoldersCarouselBlock(
+                            item(key = "subfolders_grid") {
+                                SubfoldersVerticalGridBlock(
                                     subfolders = childSubfolders,
+                                    columns = subfolderColumns,
                                     onOpenSubfolder = onOpenSubfolder
                                 )
                             }
@@ -568,31 +575,27 @@ fun HomeFolderDetailView(
                             items = displayedItems,
                             key = { _, item -> item.uriString }
                         ) { index, item ->
-                            VesperStaggeredReveal(
-                                index = index,
-                                modifier = Modifier.animateItem()
-                            ) {
-                                FolderMediaListRow(
-                                    item = item,
-                                    isFavorite = item.uriString in favoriteUris,
-                                    onToggleFavorite = { onToggleFavoriteItem(item) },
-                                    onClick = { onPlayLibraryItem(displayedItems, index) },
-                                    onOpenContextMenu = { contextItem = item }
-                                )
-                            }
+                            FolderMediaListRow(
+                                item = item,
+                                isFavorite = item.uriString in favoriteUris,
+                                onToggleFavorite = { onToggleFavoriteItem(item) },
+                                onClick = { onPlayLibraryItem(displayedItems, index) },
+                                onOpenContextMenu = { contextItem = item }
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Truly floating, translucent glass second header
+        // Truly floating, concentric-capsule second header
         VesperFloatingGlassHeader(
             title = folderDisplayName,
             subtitle = totalCountSubtitle,
             isScrolled = isHeaderScrolled,
             backdropState = backdropState,
             isExpanded = searchVisible,
+            leadingIsIconButton = true,
             headerTestTag = "folder_detail_header",
             leading = {
                 IconButton(
@@ -897,87 +900,183 @@ private fun FolderTopControlsBlock(
     }
 }
 
+/**
+ * Clean top-to-bottom vertical grid of subfolders matching the exact Home screen folder card
+ * aesthetic (transparent borderless layout, 16:10 rounded thumbnail, mini vinyl preview for audio
+ * folders, item & nested subfolder count pills).
+ */
 @Composable
-private fun SubfoldersCarouselBlock(
+private fun SubfoldersVerticalGridBlock(
     subfolders: List<LibraryFolderGroup>,
+    columns: Int,
     onOpenSubfolder: (String) -> Unit
 ) {
     val colors = VesperTheme.colors
+    val spacing = VesperTheme.spacing
+    val rows = remember(subfolders, columns) {
+        subfolders.chunked(columns.coerceAtLeast(1))
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 4.dp)
+            .padding(top = 6.dp, bottom = 8.dp)
             .testTag("folder_subfolders_section"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(spacing.md)
     ) {
         Text(
             text = stringResource(R.string.subfolders_section_title),
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             color = colors.textSecondary
         )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        rows.forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+            ) {
+                rowItems.forEach { sub ->
+                    CleanSubfolderGridCard(
+                        group = sub,
+                        onClick = { onOpenSubfolder(sub.bucketKey) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(columns - rowItems.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CleanSubfolderGridCard(
+    group: LibraryFolderGroup,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = VesperTheme.colors
+    val thumbShape = RoundedCornerShape(16.dp)
+    val isAudioOnlyFolder = group.audioCount > 0 && group.videoCount == 0
+
+    val initialThumb = remember(group.coverThumbnailPath) {
+        LibraryRepository.getCachedThumbnailSync(group.coverThumbnailPath)
+    }
+    val coverBitmap by produceState<Bitmap?>(initialValue = initialThumb, key1 = group.coverThumbnailPath) {
+        value = LibraryRepository.loadThumbnailBitmap(group.coverThumbnailPath)
+    }
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag("folder_subfolder_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 10f)
+                .clip(thumbShape)
+                .background(colors.panel.copy(alpha = 0.55f))
+                .border(0.6.dp, colors.divider.copy(alpha = 0.28f), thumbShape),
+            contentAlignment = Alignment.Center
         ) {
-            items(items = subfolders, key = { it.bucketKey }) { sub ->
-                val shape = RoundedCornerShape(14.dp)
-                val initialThumb = remember(sub.coverThumbnailPath) {
-                    LibraryRepository.getCachedThumbnailSync(sub.coverThumbnailPath)
-                }
-                val thumb by produceState<Bitmap?>(initialValue = initialThumb, key1 = sub.coverThumbnailPath) {
-                    value = LibraryRepository.loadThumbnailBitmap(sub.coverThumbnailPath)
-                }
-                Row(
+            val bmp = coverBitmap
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
                     modifier = Modifier
-                        .widthIn(min = 160.dp, max = 230.dp)
-                        .clip(shape)
-                        .background(colors.panel.copy(alpha = 0.45f))
-                        .border(0.6.dp, colors.divider.copy(alpha = 0.30f), shape)
-                        .clickable(role = Role.Button) { onOpenSubfolder(sub.bucketKey) }
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.45f to Color.Transparent,
+                                    1.0f to Color.Black.copy(alpha = 0.58f)
+                                )
+                            )
+                        )
+                )
+            } else if (isAudioOnlyFolder) {
+                MiniVinylDiscThumb(
+                    isPlaying = false,
+                    accentColor = colors.accent,
+                    modifier = Modifier.size(54.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Folder,
+                    contentDescription = null,
+                    tint = colors.accent.copy(alpha = 0.85f),
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+
+            if (group.subfolderCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
                         .padding(8.dp)
-                        .testTag("folder_subfolder_card"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        .background(Color(0xB80A0A0E), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(colors.panelElevated.copy(alpha = 0.7f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val bmp = thumb
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Folder,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = sub.displayName,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = stringResource(R.string.home_folder_item_count_format, sub.itemCount),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textMuted,
-                            maxLines = 1
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.home_subfolder_count_format, group.subfolderCount),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.accent
+                    )
                 }
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .background(Color(0xBD0A0A0E), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.home_folder_item_count_format, group.itemCount),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFF6F5F2)
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 7.dp)
+        ) {
+            Text(
+                text = group.displayName,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val subtitleText = buildString {
+                if (group.videoCount > 0 && group.audioCount > 0) {
+                    append("${group.videoCount} video • ${group.audioCount} audio")
+                } else if (group.videoCount > 0) {
+                    append(stringResource(R.string.library_filter_videos_only))
+                } else if (group.audioCount > 0) {
+                    append(stringResource(R.string.library_filter_audio_only))
+                }
+            }
+            if (subtitleText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(1.dp))
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

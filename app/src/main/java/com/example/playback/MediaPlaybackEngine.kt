@@ -1029,20 +1029,14 @@ class MediaPlaybackEngine(
     }
 
     private fun ensurePlaybackServiceRunning() {
-        try {
-            VesperPlayerHolder.getOrCreateSession(appContext)
-            appContext.startService(Intent(appContext, VesperPlaybackService::class.java))
-        } catch (_: Exception) {
-            // Best-effort service start; foreground promotion is handled by MediaSessionService
-        }
+        VesperPlayerHolder.connectPlaybackService(
+            context = appContext,
+            promoteForeground = player.playWhenReady || player.isPlaying
+        )
     }
 
     private fun stopPlaybackService() {
-        try {
-            appContext.stopService(Intent(appContext, VesperPlaybackService::class.java))
-        } catch (_: Exception) {
-            // Safe no-op if service was not running
-        }
+        VesperPlayerHolder.disconnectPlaybackService(appContext)
     }
 
     private fun loadPlaylistIndex(
@@ -1260,12 +1254,17 @@ class MediaPlaybackEngine(
         }
         val metadataBuilder = MediaMetadata.Builder()
             .setTitle(title)
+            .setDisplayTitle(title)
             .setArtist(resolvedArtist)
+            .setSubtitle(resolvedArtist)
+            .setIsPlayable(true)
         if (album.isNotBlank()) {
             metadataBuilder.setAlbumTitle(album)
         }
-        if (artworkBytes != null && artworkBytes.isNotEmpty()) {
-            metadataBuilder.setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+        val effectiveArtwork = artworkBytes?.takeIf { it.isNotEmpty() }
+            ?: LibraryRepository.renderVinylFallbackNotificationArtwork()
+        if (effectiveArtwork != null && effectiveArtwork.isNotEmpty()) {
+            metadataBuilder.setArtworkData(effectiveArtwork, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
         }
 
         val builder = MediaItem.Builder()
