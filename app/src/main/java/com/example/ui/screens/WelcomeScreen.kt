@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
@@ -46,12 +47,14 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -231,6 +234,16 @@ fun WelcomeScreen(
         ThemeMode.LIGHT -> stringResource(R.string.theme_light)
         ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
     }
+    val homeViewModeIcon = when (viewMode) {
+        LibraryViewMode.GRID -> Icons.AutoMirrored.Rounded.ViewList
+        LibraryViewMode.LIST -> Icons.Rounded.ViewAgenda
+        LibraryViewMode.TILES -> Icons.Rounded.GridView
+    }
+    val homeViewModeDescription = when (viewMode) {
+        LibraryViewMode.GRID -> stringResource(R.string.tooltip_list_view)
+        LibraryViewMode.LIST -> stringResource(R.string.tooltip_tiles_view)
+        LibraryViewMode.TILES -> stringResource(R.string.tooltip_grid_view)
+    }
 
     // Unified Continue Watching / Jump Back In shelf (replaces duplicate bottom Recently Played!)
     val continueWatchingItems = remember(recentMedia) {
@@ -409,6 +422,7 @@ fun WelcomeScreen(
                             hasAnyMedia = libraryMedia.isNotEmpty(),
                             homeMediaFilter = homeMediaFilter,
                             onHomeMediaFilterChange = onHomeMediaFilterChange,
+                            viewMode = viewMode,
                             columns = gridColumns,
                             isScanning = isScanningLibrary,
                             onOpenFolder = onOpenFolderClick,
@@ -462,6 +476,17 @@ fun WelcomeScreen(
                                 }
                             },
                             testTag = "home_search_toggle_button"
+                        )
+                    }
+                    IconButton(
+                        onClick = onToggleViewMode,
+                        modifier = Modifier.testTag("home_view_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = homeViewModeIcon,
+                            contentDescription = homeViewModeDescription,
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                     VesperIconButtonWithTooltip(
@@ -689,6 +714,7 @@ private fun HomeFoldersSection(
     hasAnyMedia: Boolean,
     homeMediaFilter: LibraryMediaFilter,
     onHomeMediaFilterChange: (LibraryMediaFilter) -> Unit,
+    viewMode: LibraryViewMode,
     columns: Int,
     isScanning: Boolean,
     onOpenFolder: (String) -> Unit,
@@ -848,29 +874,69 @@ private fun HomeFoldersSection(
                 modifier = Modifier.padding(vertical = spacing.lg)
             )
         } else {
-            val rows = remember(folderGroups, columns) {
-                folderGroups.chunked(columns.coerceAtLeast(1))
-            }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(spacing.md),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("home_folders_grid")
-            ) {
-                rows.forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+            when (viewMode) {
+                LibraryViewMode.LIST -> {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_folders_list")
                     ) {
-                        rowItems.forEach { group ->
+                        folderGroups.forEach { group ->
+                            HomeFolderListRow(
+                                group = group,
+                                onClick = { onOpenFolder(group.bucketKey) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
+                LibraryViewMode.TILES -> {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(spacing.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_folders_tiles")
+                    ) {
+                        folderGroups.forEach { group ->
                             HomeFolderCard(
                                 group = group,
                                 onClick = { onOpenFolder(group.bucketKey) },
-                                modifier = Modifier.weight(1f)
+                                aspectRatio = 16f / 9f,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        repeat(columns - rowItems.size) {
-                            Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+
+                LibraryViewMode.GRID -> {
+                    val rows = remember(folderGroups, columns) {
+                        folderGroups.chunked(columns.coerceAtLeast(1))
+                    }
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(spacing.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_folders_grid")
+                    ) {
+                        rows.forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+                            ) {
+                                rowItems.forEach { group ->
+                                    HomeFolderCard(
+                                        group = group,
+                                        onClick = { onOpenFolder(group.bucketKey) },
+                                        aspectRatio = 16f / 10f,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                repeat(columns - rowItems.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
                 }
@@ -879,15 +945,102 @@ private fun HomeFoldersSection(
     }
 }
 
+@Composable
+private fun HomeFolderListRow(
+    group: LibraryFolderGroup,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = VesperTheme.colors
+    val thumbShape = RoundedCornerShape(12.dp)
+    val isAudioOnlyFolder = group.audioCount > 0 && group.videoCount == 0
+
+    val initialThumb = remember(group.coverThumbnailPath) {
+        LibraryRepository.getCachedThumbnailSync(group.coverThumbnailPath)
+    }
+    val coverBitmap by produceState<Bitmap?>(initialValue = initialThumb, key1 = group.coverThumbnailPath) {
+        value = LibraryRepository.loadThumbnailBitmap(group.coverThumbnailPath)
+    }
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .heightIn(min = 52.dp)
+            .testTag("home_folder_card"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 76.dp, height = 52.dp)
+                .clip(thumbShape)
+                .background(colors.panel.copy(alpha = 0.55f))
+                .border(0.6.dp, colors.divider.copy(alpha = 0.28f), thumbShape),
+            contentAlignment = Alignment.Center
+        ) {
+            val bmp = coverBitmap
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (isAudioOnlyFolder) {
+                MiniVinylDiscThumb(
+                    isPlaying = false,
+                    accentColor = colors.accent,
+                    modifier = Modifier.size(34.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Folder,
+                    contentDescription = null,
+                    tint = colors.accent.copy(alpha = 0.85f),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = group.displayName,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val subtitleText = buildString {
+                if (group.subfolderCount > 0) {
+                    append(stringResource(R.string.home_subfolder_count_format, group.subfolderCount))
+                    append(" • ")
+                }
+                append(stringResource(R.string.home_folder_item_count_format, group.itemCount))
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitleText,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
 /**
  * Redesigned transparent-background Home Folder Card:
- * Clean borderless outer layout with crisp rounded 16:10 thumbnail, hairline glass edge,
+ * Clean borderless outer layout with crisp rounded thumbnail, hairline glass edge,
  * mini vinyl preview for audio-only folders, and subfolder + item count badges.
  */
 @Composable
 private fun HomeFolderCard(
     group: LibraryFolderGroup,
     onClick: () -> Unit,
+    aspectRatio: Float = 16f / 10f,
     modifier: Modifier = Modifier
 ) {
     val colors = VesperTheme.colors
@@ -910,7 +1063,7 @@ private fun HomeFolderCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 10f)
+                .aspectRatio(aspectRatio)
                 .clip(thumbShape)
                 .background(colors.panel.copy(alpha = 0.55f))
                 .border(0.6.dp, colors.divider.copy(alpha = 0.28f), thumbShape),

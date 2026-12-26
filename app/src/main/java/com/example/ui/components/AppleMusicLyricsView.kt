@@ -3,10 +3,10 @@ package com.example.ui.components
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -60,13 +61,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 
 /**
- * Apple Music-style synced lyrics view:
- * - Highlights active line with smooth spring scale & full crisp luminance
- * - Soft top & bottom blur/fade crowns so lines dissolve smoothly at viewport edges
- * - Subtle optical depth blur & dimming on distant non-active lines
- * - Automatically scrolls smoothly to keep the active lyric centered
+ * Open, borderless Apple Music-style synced lyrics view:
+ * - Zero box/frame feeling and zero dark top/bottom gradient overlays
+ * - Pure transparent alpha-feathering at viewport edges via BlendMode.DstIn so text melts
+ *   directly into the live ambient artwork canvas
+ * - Active lyric line stays smoothly centered both horizontally and vertically
+ * - Subtle optical depth blur and gentle luminance recession on surrounding lines
  * - Tap any synced line to seek directly to that lyric timestamp
- * - Offers one-tap `.lrc` import when no embedded or sidecar lyrics were auto-detected
  */
 @Composable
 fun AppleMusicLyricsView(
@@ -145,200 +146,140 @@ fun AppleMusicLyricsView(
     }
     val listState = rememberLazyListState()
 
+    // With top contentPadding ≈ 36% of viewport height, scrolling item `activeIndex` to offset 0
+    // places the active lyric cleanly in the optical vertical center for first, middle, and last lines.
     LaunchedEffect(activeIndex) {
         if (lyrics.isSynced && activeIndex >= 0) {
-            val targetIdx = (activeIndex - 1).coerceAtLeast(0)
             runCatching {
-                listState.animateScrollToItem(index = targetIdx)
+                listState.animateScrollToItem(index = activeIndex, scrollOffset = 0)
             }
         }
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .testTag("lyrics_synced_view")
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                color = colors.panelElevated.copy(alpha = 0.65f),
-                shape = RoundedCornerShape(999.dp)
-            ) {
-                Text(
-                    text = if (lyrics.isSynced) {
-                        "${lyrics.sourceLabel} • ${stringResource(R.string.lyrics_synced_badge)}"
-                    } else {
-                        lyrics.sourceLabel
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
-            }
+        val centerTopPadding = (maxHeight * 0.36f).coerceIn(56.dp, 220.dp)
+        val centerBottomPadding = (maxHeight * 0.42f).coerceIn(72.dp, 260.dp)
 
-            Surface(
-                onClick = onImportLyrics,
-                color = Color.Transparent,
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("lyrics_replace_button")
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.lyrics_import_short),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.accent
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(
+                top = centerTopPadding,
+                bottom = centerBottomPadding,
+                start = 8.dp,
+                end = 8.dp
+            ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(22.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                // Pure transparent edge feathering (no dark overlay bands or box borders)
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.00f to Color.Transparent,
+                            0.18f to Color.Black,
+                            0.82f to Color.Black,
+                            1.00f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
                     )
                 }
+        ) {
+            itemsIndexed(
+                items = lyrics.lines,
+                key = { idx, line -> "${idx}_${line.timeMs}" }
+            ) { idx, line ->
+                val isActive = lyrics.isSynced && idx == activeIndex
+                val isPast = lyrics.isSynced && activeIndex >= 0 && idx < activeIndex
+                val distance = if (lyrics.isSynced && activeIndex >= 0) abs(idx - activeIndex) else 0
+
+                val targetAlpha = when {
+                    !lyrics.isSynced -> 0.88f
+                    isActive -> 1f
+                    distance == 1 -> if (isPast) 0.42f else 0.56f
+                    else -> if (isPast) 0.24f else 0.34f
+                }
+                val targetScale = if (isActive) 1.055f else 0.94f
+                val targetBlurDp = when {
+                    !lyrics.isSynced || isActive -> 0f
+                    distance == 1 -> 0.6f
+                    distance == 2 -> 1.4f
+                    else -> 2.2f
+                }
+
+                val animatedAlpha by animateFloatAsState(
+                    targetValue = targetAlpha,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "lyric_alpha"
+                )
+                val animatedScale by animateFloatAsState(
+                    targetValue = targetScale,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "lyric_scale"
+                )
+                val animatedBlur by animateFloatAsState(
+                    targetValue = targetBlurDp,
+                    animationSpec = spring(stiffness = Spring.StiffnessLow),
+                    label = "lyric_blur"
+                )
+
+                Text(
+                    text = line.text,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = if (isActive) 25.sp else 21.sp,
+                        lineHeight = 33.sp,
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
+                    ),
+                    color = if (isActive) colors.textPrimary else colors.textSecondary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(enabled = lyrics.isSynced) {
+                            onSeekToMs(line.timeMs)
+                        }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .then(
+                            if (animatedBlur > 0.1f) {
+                                Modifier.blur(
+                                    radius = animatedBlur.dp,
+                                    edgeTreatment = BlurredEdgeTreatment.Unbounded
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .alpha(animatedAlpha)
+                        .graphicsLayer {
+                            scaleX = animatedScale
+                            scaleY = animatedScale
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        }
+                )
             }
         }
 
-        // Apple Music-style masked lyric stage with top & bottom blur crowns
-        Box(
+        // Unobtrusive borderless .lrc replace action tucked quietly at bottom-end (zero top bar/box)
+        IconButton(
+            onClick = onImportLyrics,
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .align(Alignment.BottomEnd)
+                .testTag("lyrics_replace_button")
         ) {
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(top = 56.dp, bottom = 84.dp, start = 6.dp, end = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0.00f to Color.Transparent,
-                                0.14f to Color.Black,
-                                0.85f to Color.Black,
-                                1.00f to Color.Transparent
-                            ),
-                            blendMode = BlendMode.DstIn
-                        )
-                    }
-            ) {
-                itemsIndexed(
-                    items = lyrics.lines,
-                    key = { idx, line -> "${idx}_${line.timeMs}" }
-                ) { idx, line ->
-                    val isActive = lyrics.isSynced && idx == activeIndex
-                    val isPast = lyrics.isSynced && activeIndex >= 0 && idx < activeIndex
-                    val distance = if (lyrics.isSynced && activeIndex >= 0) abs(idx - activeIndex) else 0
-
-                    val targetAlpha = when {
-                        !lyrics.isSynced -> 0.88f
-                        isActive -> 1f
-                        isPast -> 0.34f
-                        else -> 0.46f
-                    }
-                    val targetScale = if (isActive) 1.045f else 0.97f
-                    val targetBlurDp = when {
-                        !lyrics.isSynced || isActive -> 0f
-                        distance == 1 -> 0.7f
-                        distance == 2 -> 1.5f
-                        else -> 2.4f
-                    }
-
-                    val animatedAlpha by animateFloatAsState(
-                        targetValue = targetAlpha,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "lyric_alpha"
-                    )
-                    val animatedScale by animateFloatAsState(
-                        targetValue = targetScale,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        ),
-                        label = "lyric_scale"
-                    )
-                    val animatedBlur by animateFloatAsState(
-                        targetValue = targetBlurDp,
-                        animationSpec = spring(stiffness = Spring.StiffnessLow),
-                        label = "lyric_blur"
-                    )
-
-                    Text(
-                        text = line.text,
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontSize = if (isActive) 24.sp else 21.sp,
-                            lineHeight = 32.sp,
-                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
-                        ),
-                        color = if (isActive) colors.textPrimary else colors.textSecondary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(enabled = lyrics.isSynced) {
-                                onSeekToMs(line.timeMs)
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                            .then(
-                                if (animatedBlur > 0.1f) {
-                                    Modifier.blur(
-                                        radius = animatedBlur.dp,
-                                        edgeTreatment = BlurredEdgeTreatment.Unbounded
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .alpha(animatedAlpha)
-                            .graphicsLayer {
-                                scaleX = animatedScale
-                                scaleY = animatedScale
-                                transformOrigin = TransformOrigin(0f, 0.5f)
-                            }
-                    )
-                }
-            }
-
-            // Soft Top Blur Crown feathering incoming scrolled lines
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.00f to colors.background.copy(alpha = 0.72f),
-                                0.45f to colors.background.copy(alpha = 0.28f),
-                                1.00f to Color.Transparent
-                            )
-                        )
-                    )
-                    .testTag("lyrics_top_blur_crown")
-            )
-
-            // Soft Bottom Blur Crown feathering upcoming lines into controls
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.00f to Color.Transparent,
-                                0.52f to colors.background.copy(alpha = 0.30f),
-                                1.00f to colors.background.copy(alpha = 0.78f)
-                            )
-                        )
-                    )
-                    .testTag("lyrics_bottom_blur_crown")
+            Icon(
+                imageVector = Icons.Rounded.UploadFile,
+                contentDescription = stringResource(R.string.lyrics_import_short),
+                tint = colors.textMuted.copy(alpha = 0.65f),
+                modifier = Modifier.size(18.dp)
             )
         }
     }

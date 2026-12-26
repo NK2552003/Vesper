@@ -414,12 +414,7 @@ fun HomeFolderDetailView(
                                 onDismissStatus = onDismissStatus,
                                 filterChips = filterChips,
                                 qualityFilter = qualityFilter,
-                                onQualityFilterChange = onQualityFilterChange,
-                                viewMode = viewMode,
-                                onSelectViewMode = { mode ->
-                                    if (onSelectViewMode != null) onSelectViewMode(mode)
-                                    else if (mode != viewMode) onToggleViewMode()
-                                }
+                                onQualityFilterChange = onQualityFilterChange
                             )
                         }
                         item(key = "empty_card") {
@@ -473,12 +468,7 @@ fun HomeFolderDetailView(
                                 onDismissStatus = onDismissStatus,
                                 filterChips = filterChips,
                                 qualityFilter = qualityFilter,
-                                onQualityFilterChange = onQualityFilterChange,
-                                viewMode = viewMode,
-                                onSelectViewMode = { mode ->
-                                    if (onSelectViewMode != null) onSelectViewMode(mode)
-                                    else if (mode != viewMode) onToggleViewMode()
-                                }
+                                onQualityFilterChange = onQualityFilterChange
                             )
                         }
 
@@ -525,12 +515,7 @@ fun HomeFolderDetailView(
                                 onDismissStatus = onDismissStatus,
                                 filterChips = filterChips,
                                 qualityFilter = qualityFilter,
-                                onQualityFilterChange = onQualityFilterChange,
-                                viewMode = viewMode,
-                                onSelectViewMode = { mode ->
-                                    if (onSelectViewMode != null) onSelectViewMode(mode)
-                                    else if (mode != viewMode) onToggleViewMode()
-                                }
+                                onQualityFilterChange = onQualityFilterChange
                             )
                         }
 
@@ -577,12 +562,7 @@ fun HomeFolderDetailView(
                                 onDismissStatus = onDismissStatus,
                                 filterChips = filterChips,
                                 qualityFilter = qualityFilter,
-                                onQualityFilterChange = onQualityFilterChange,
-                                viewMode = viewMode,
-                                onSelectViewMode = { mode ->
-                                    if (onSelectViewMode != null) onSelectViewMode(mode)
-                                    else if (mode != viewMode) onToggleViewMode()
-                                }
+                                onQualityFilterChange = onQualityFilterChange
                             )
                         }
 
@@ -851,9 +831,7 @@ private fun FolderTopControlsBlock(
     onDismissStatus: () -> Unit,
     filterChips: List<Pair<LibraryQualityFilter, String>>,
     qualityFilter: LibraryQualityFilter,
-    onQualityFilterChange: (LibraryQualityFilter) -> Unit,
-    viewMode: LibraryViewMode,
-    onSelectViewMode: (LibraryViewMode) -> Unit
+    onQualityFilterChange: (LibraryQualityFilter) -> Unit
 ) {
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
@@ -919,38 +897,6 @@ private fun FolderTopControlsBlock(
                     testTag = "folder_chip_${chip.name.lowercase()}"
                 )
             }
-        }
-
-        // Direct one-tap Grid / List / Tiles layout selector (always responsive for subfolders + files)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .testTag("folder_layout_mode_row"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            VesperFilterPill(
-                label = stringResource(R.string.view_mode_grid),
-                leadingIcon = Icons.Rounded.GridView,
-                selected = viewMode == LibraryViewMode.GRID,
-                onClick = { onSelectViewMode(LibraryViewMode.GRID) },
-                testTag = "folder_mode_grid"
-            )
-            VesperFilterPill(
-                label = stringResource(R.string.view_mode_list),
-                leadingIcon = Icons.AutoMirrored.Rounded.ViewList,
-                selected = viewMode == LibraryViewMode.LIST,
-                onClick = { onSelectViewMode(LibraryViewMode.LIST) },
-                testTag = "folder_mode_list"
-            )
-            VesperFilterPill(
-                label = stringResource(R.string.view_mode_tiles),
-                leadingIcon = Icons.Rounded.ViewAgenda,
-                selected = viewMode == LibraryViewMode.TILES,
-                onClick = { onSelectViewMode(LibraryViewMode.TILES) },
-                testTag = "folder_mode_tiles"
-            )
         }
     }
 }

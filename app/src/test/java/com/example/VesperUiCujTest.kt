@@ -1309,7 +1309,7 @@ class VesperUiCujTest {
     }
 
     @Test
-    fun `HomeFolderDetailView switches cleanly between Grid, List, and Tiles modes`() {
+    fun `HomeFolderDetailView keeps only one view-mode button in header and cycles Grid, List, and Tiles`() {
         var viewMode by mutableStateOf(com.example.data.LibraryViewMode.GRID)
         val folders = listOf(
             LibraryFolderEntity("ms://Movies", "Movies", 1L, 2L, 2)
@@ -1344,29 +1344,27 @@ class VesperUiCujTest {
                             com.example.data.LibraryViewMode.LIST -> com.example.data.LibraryViewMode.TILES
                             com.example.data.LibraryViewMode.TILES -> com.example.data.LibraryViewMode.GRID
                         }
-                    },
-                    onSelectViewMode = { viewMode = it }
+                    }
                 )
             }
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("folder_layout_mode_row").assertIsDisplayed()
+        // No duplicate layout pill row outside the header
+        composeTestRule.onNodeWithTag("folder_layout_mode_row").assertDoesNotExist()
         composeTestRule.onNodeWithTag("folder_media_grid").assertIsDisplayed()
 
-        // Switch directly to List mode
-        composeTestRule.onNodeWithTag("folder_mode_list").performClick()
+        // Single header button cycles GRID -> LIST -> TILES -> GRID
+        composeTestRule.onNodeWithTag("folder_view_toggle_button").performClick()
         composeTestRule.waitForIdle()
         assertEquals(com.example.data.LibraryViewMode.LIST, viewMode)
         composeTestRule.onNodeWithTag("folder_media_list").assertIsDisplayed()
 
-        // Switch directly to Tiles mode
-        composeTestRule.onNodeWithTag("folder_mode_tiles").performClick()
+        composeTestRule.onNodeWithTag("folder_view_toggle_button").performClick()
         composeTestRule.waitForIdle()
         assertEquals(com.example.data.LibraryViewMode.TILES, viewMode)
         composeTestRule.onNodeWithTag("folder_media_tiles").assertIsDisplayed()
 
-        // Cycle via top header view toggle back to Grid mode
         composeTestRule.onNodeWithTag("folder_view_toggle_button").performClick()
         composeTestRule.waitForIdle()
         assertEquals(com.example.data.LibraryViewMode.GRID, viewMode)
@@ -1374,7 +1372,63 @@ class VesperUiCujTest {
     }
 
     @Test
-    fun `AppleMusicLyricsView renders top and bottom soft blur crowns around synced lyrics`() {
+    fun `WelcomeScreen header view-mode button cycles Home folders across Grid, List, and Tiles`() {
+        var viewMode by mutableStateOf(com.example.data.LibraryViewMode.GRID)
+        val folders = listOf(
+            LibraryFolderEntity("ms://Movies", "Movies", 1L, 2L, 1),
+            LibraryFolderEntity("ms://Music", "Music", 1L, 2L, 1)
+        )
+        val items = listOf(
+            LibraryMediaEntity("content://m1", "ms://Movies", "Clip.mkv", MediaKind.VIDEO.name),
+            LibraryMediaEntity("content://m2", "ms://Music", "Song.flac", MediaKind.AUDIO.name)
+        )
+
+        composeTestRule.setContent {
+            VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
+                WelcomeScreen(
+                    isDragHovering = false,
+                    recentMedia = emptyList(),
+                    folders = folders,
+                    libraryMedia = items,
+                    isScanningLibrary = false,
+                    themeMode = ThemeMode.DARK,
+                    onOpenFilesClick = {},
+                    onRescanFoldersClick = {},
+                    onOpenFolderClick = {},
+                    onOpenRecentClick = {},
+                    onRemoveRecentClick = {},
+                    onClearRecentsClick = {},
+                    onCycleThemeClick = {},
+                    viewMode = viewMode,
+                    onToggleViewMode = {
+                        viewMode = when (viewMode) {
+                            com.example.data.LibraryViewMode.GRID -> com.example.data.LibraryViewMode.LIST
+                            com.example.data.LibraryViewMode.LIST -> com.example.data.LibraryViewMode.TILES
+                            com.example.data.LibraryViewMode.TILES -> com.example.data.LibraryViewMode.GRID
+                        }
+                    }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("home_view_toggle_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_folders_grid").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("home_view_toggle_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(com.example.data.LibraryViewMode.LIST, viewMode)
+        composeTestRule.onNodeWithTag("home_folders_list").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("home_view_toggle_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(com.example.data.LibraryViewMode.TILES, viewMode)
+        composeTestRule.onNodeWithTag("home_folders_tiles").assertIsDisplayed()
+    }
+
+    @Test
+    fun `AppleMusicLyricsView renders open centered lyrics without dark top or bottom gradient boxes`() {
+        var seekTarget = -1L
         val sampleLyrics = com.example.playback.SongLyrics(
             lines = listOf(
                 com.example.playback.LyricLine(0L, "First verse drifting through midnight"),
@@ -1393,7 +1447,7 @@ class VesperUiCujTest {
                 com.example.ui.components.AppleMusicLyricsView(
                     lyrics = sampleLyrics,
                     progressFlow = progressFlow,
-                    onSeekToMs = {},
+                    onSeekToMs = { seekTarget = it },
                     onImportLyrics = {}
                 )
             }
@@ -1401,8 +1455,11 @@ class VesperUiCujTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("lyrics_synced_view").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("lyrics_top_blur_crown").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("lyrics_bottom_blur_crown").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lyrics_top_blur_crown").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("lyrics_bottom_blur_crown").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Golden vinyl spinning soft and low").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(4_000L, seekTarget)
     }
 
     @Test
