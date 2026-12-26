@@ -90,6 +90,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Play-Policy-compliant Lock Screen Lyrics experience using official showWhenLocked (no overlay permission) -->
+        <activity
+            android:name=".ui.screens.LockScreenLyricsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.MyApplication"
+            android:turnScreenOn="false" />
+
         <service
             android:name=".playback.VesperPlaybackService"
             android:exported="true"

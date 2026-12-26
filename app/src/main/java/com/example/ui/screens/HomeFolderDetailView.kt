@@ -275,6 +275,7 @@ fun HomeFolderDetailView(
                         LibrarySortOrder.DATE_NEWEST -> base.sortedByDescending { it.dateModifiedMs }
                         LibrarySortOrder.DURATION_DESC -> base.sortedByDescending { it.durationMs }
                         LibrarySortOrder.SIZE_DESC -> base.sortedByDescending { it.sizeBytes }
+                        LibrarySortOrder.PLAY_COUNT_DESC -> base.sortedByDescending { it.playCount }
                     }
                 }
             }
@@ -297,6 +298,7 @@ fun HomeFolderDetailView(
                     LibrarySortOrder.DATE_NEWEST -> base.sortedByDescending { it.dateModifiedMs }
                     LibrarySortOrder.DURATION_DESC -> base.sortedByDescending { it.durationMs }
                     LibrarySortOrder.SIZE_DESC -> base.sortedByDescending { it.sizeBytes }
+                    LibrarySortOrder.PLAY_COUNT_DESC -> base.sortedByDescending { it.playCount }
                 }
             }
             else -> {
@@ -980,7 +982,7 @@ private fun CleanSubfolderListRow(
     modifier: Modifier = Modifier
 ) {
     val colors = VesperTheme.colors
-    val thumbShape = RoundedCornerShape(12.dp)
+    val thumbShape = RoundedCornerShape(10.dp)
     val isAudioOnlyFolder = group.audioCount > 0 && group.videoCount == 0
     val initialThumb = remember(group.coverThumbnailPath) {
         LibraryRepository.getCachedThumbnailSync(group.coverThumbnailPath)
@@ -991,9 +993,9 @@ private fun CleanSubfolderListRow(
 
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .padding(6.dp)
             .testTag("folder_subfolder_card"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1076,7 +1078,7 @@ private fun CleanSubfolderGridCard(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(thumbShape)
             .clickable(role = Role.Button, onClick = onClick)
             .testTag("folder_subfolder_card")
     ) {
@@ -1301,7 +1303,7 @@ private fun FolderMediaGridCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(thumbShape)
             .combinedClickable(
                 role = Role.Button,
                 onClick = onClick,
@@ -1478,7 +1480,7 @@ private fun FolderMediaListRow(
         value = LibraryRepository.loadThumbnailBitmap(item.thumbnailPath)
     }
 
-    val rowShape = RoundedCornerShape(14.dp)
+    val rowShape = RoundedCornerShape(18.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1489,14 +1491,14 @@ private fun FolderMediaListRow(
                 onClick = onClick,
                 onLongClick = onOpenContextMenu
             )
-            .padding(start = spacing.xs, end = 2.dp, top = 8.dp, bottom = 8.dp)
+            .padding(start = 8.dp, end = 2.dp, top = 8.dp, bottom = 8.dp)
             .testTag("folder_media_row"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val thumbShape = RoundedCornerShape(12.dp)
+        val thumbShape = RoundedCornerShape(10.dp)
         Box(
             modifier = Modifier
-                .width(if (isAudio) 58.dp else 104.dp)
+                .width(if (isAudio) 52.dp else 96.dp)
                 .aspectRatio(if (isAudio) 1f else 16f / 9f)
                 .clip(thumbShape)
                 .background(colors.panel.copy(alpha = 0.55f))
@@ -1684,7 +1686,7 @@ private fun FolderMediaTileCard(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {

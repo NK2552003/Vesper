@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import com.example.data.LibraryFolderEntity
 import com.example.data.LibraryMediaEntity
 import com.example.data.LibraryMediaFilter
@@ -380,7 +382,7 @@ class VesperUiCujTest {
     }
 
     @Test
-    fun `VesperGlassDock switches all 3 tabs (Home, Network, Settings) with no duplicate Library tab`() {
+    fun `VesperGlassDock switches all 4 tabs (Home, Browse, Library, Search)`() {
         var activeTab by mutableStateOf(VesperDockTab.HOME)
         var orbClicks = 0
 
@@ -395,16 +397,19 @@ class VesperUiCujTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("dock_tab_library").assertDoesNotExist()
-
-        composeTestRule.onNodeWithTag("dock_tab_network").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("dock_tab_browse").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
-        assertEquals(VesperDockTab.NETWORK, activeTab)
+        assertEquals(VesperDockTab.BROWSE, activeTab)
         composeTestRule.onNodeWithTag("dock_action_orb").assertDoesNotExist()
 
-        composeTestRule.onNodeWithTag("dock_tab_settings").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("dock_tab_library").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
-        assertEquals(VesperDockTab.SETTINGS, activeTab)
+        assertEquals(VesperDockTab.LIBRARY, activeTab)
+        composeTestRule.onNodeWithTag("dock_action_orb").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("dock_tab_search").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(VesperDockTab.SEARCH, activeTab)
         composeTestRule.onNodeWithTag("dock_action_orb").assertDoesNotExist()
 
         composeTestRule.onNodeWithTag("dock_tab_home").assertIsDisplayed().performClick()
@@ -417,8 +422,9 @@ class VesperUiCujTest {
     }
 
     @Test
-    fun `VesperGlassSidebar switches destinations on tablet and desktop viewports`() {
+    fun `VesperGlassSidebar switches destinations and opens Settings on tablet and desktop viewports`() {
         var activeTab by mutableStateOf(VesperDockTab.HOME)
+        var settingsClicks = 0
 
         composeTestRule.setContent {
             VesperTheme(themeMode = ThemeMode.LIGHT, accentOption = AccentOption.SAPPHIRE) {
@@ -426,17 +432,29 @@ class VesperUiCujTest {
                     activeTab = activeTab,
                     expanded = true,
                     onSelectTab = { activeTab = it },
-                    onActionOrbClick = {}
+                    onActionOrbClick = {},
+                    onOpenSettings = { settingsClicks++ }
                 )
             }
         }
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("vesper_glass_sidebar").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dock_tab_library").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("dock_tab_network").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("dock_tab_browse").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
-        assertEquals(VesperDockTab.NETWORK, activeTab)
+        assertEquals(VesperDockTab.BROWSE, activeTab)
+
+        composeTestRule.onNodeWithTag("dock_tab_library").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(VesperDockTab.LIBRARY, activeTab)
+
+        composeTestRule.onNodeWithTag("dock_tab_search").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(VesperDockTab.SEARCH, activeTab)
+
+        composeTestRule.onNodeWithTag("sidebar_settings_button").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, settingsClicks)
     }
 
     @Test
@@ -1544,5 +1562,222 @@ class VesperUiCujTest {
         assertEquals("video/mp4", videoIntent.type)
         assertTrue((videoIntent.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
         assertTrue(videoIntent.clipData != null)
+    }
+
+    @Test
+    fun `VesperLaunchAnimationOverlay draws logo cleanly and invokes onFinished`() {
+        var finished = false
+        com.example.ui.components.VesperLaunchSplashState.hasPlayed = false
+
+        composeTestRule.setContent {
+            VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
+                com.example.ui.components.VesperLaunchAnimationOverlay(
+                    onFinished = { finished = true }
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("vesper_launch_animation_overlay").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("vesper_launch_logo_canvas").assertIsDisplayed()
+
+        // Advance virtual animation clock past total intro duration (1200ms)
+        composeTestRule.mainClock.advanceTimeBy(1_600L)
+        composeTestRule.waitForIdle()
+
+        assertTrue(finished)
+        assertTrue(com.example.ui.components.VesperLaunchSplashState.hasPlayed)
+    }
+
+    @Test
+    fun `NowPlayingAudioScreen centers album header on screen and minimizes when swiping down on album art`() {
+        var minimized = false
+        val uiState = PlayerUiState(
+            playback = PlaybackSnapshot(
+                mediaUri = Uri.parse("content://audio/99"),
+                title = "Midnight Echoes",
+                album = "Nocturne Deluxe",
+                mediaKind = MediaKind.AUDIO,
+                status = PlaybackStatus.READY,
+                isPlaying = true,
+                durationMs = 210_000L
+            ),
+            overlay = PlayerOverlayState()
+        )
+
+        composeTestRule.setContent {
+            VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
+                NowPlayingAudioScreen(
+                    uiState = uiState,
+                    cachedThumbnailPath = null,
+                    onMinimize = { minimized = true },
+                    onCloseMedia = {},
+                    onStop = {},
+                    onPlayPause = {},
+                    onPreviousTrack = {},
+                    onNextTrack = {},
+                    onSeek = {},
+                    onScrubbingChanged = {},
+                    onToggleRemainingTime = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onAppendFiles = {},
+                    onAppendFolder = {},
+                    onTogglePlaylist = {},
+                    onDismissPlaylist = {},
+                    onPlayPlaylistIndex = {},
+                    onReorderPlaylistItem = { _, _ -> },
+                    onRemovePlaylistItem = {},
+                    onOpenSheet = {},
+                    onDismissSheet = {},
+                    onLoadSubtitleFile = {},
+                    onSelectSubtitleTrack = {},
+                    onDisableSubtitles = {},
+                    onSubtitleSizeChange = {},
+                    onSubtitleColorChange = {},
+                    onSelectAudioTrack = {},
+                    onSelectSpeed = {},
+                    onToggleQuickSettings = {},
+                    onDismissQuickSettings = {},
+                    onSubtitleDelayChange = {},
+                    onAudioDelayChange = {},
+                    onEqualizerEnabledChange = {},
+                    onSelectEqualizerPreset = {},
+                    onEqualizerBandChange = { _, _ -> },
+                    onSelectSleepTimer = {},
+                    onSetAbPointA = {},
+                    onSetAbPointB = {},
+                    onClearAbRepeat = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Verify album title is centered horizontally relative to the full screen
+        val screenBounds = composeTestRule.onNodeWithTag("now_playing_screen").fetchSemanticsNode().boundsInRoot
+        val albumBounds = composeTestRule.onNodeWithTag("now_playing_album_title").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val screenCenterX = (screenBounds.left + screenBounds.right) / 2f
+        val albumCenterX = (albumBounds.left + albumBounds.right) / 2f
+        assertTrue(
+            "Expected album title center ($albumCenterX) to match screen center ($screenCenterX)",
+            kotlin.math.abs(albumCenterX - screenCenterX) <= 2f
+        )
+
+        // Slide down directly on the album art cover -> minimizes the music player
+        composeTestRule.onNodeWithTag("now_playing_artwork").performTouchInput {
+            swipeDown(startY = top + 20f, endY = bottom + 360f, durationMillis = 180L)
+        }
+        composeTestRule.waitForIdle()
+        assertTrue(minimized)
+    }
+
+    @Test
+    fun `LockScreenLyricsContent renders clock, track pill, synced lyrics, transport controls, and dismisses cleanly`() {
+        var playPauseClicks = 0
+        var nextClicks = 0
+        var dismissed = false
+        val sampleLyrics = com.example.playback.SongLyrics(
+            lines = listOf(
+                com.example.playback.LyricLine(0L, "First verse in the quiet glow"),
+                com.example.playback.LyricLine(4_000L, "Second line floats center stage")
+            ),
+            isSynced = true,
+            sourceLabel = "Synced"
+        )
+        val progressFlow = kotlinx.coroutines.flow.MutableStateFlow(
+            com.example.playback.PlaybackProgress(
+                positionMs = 4_500L,
+                bufferedPositionMs = 12_000L,
+                durationMs = 180_000L
+            )
+        )
+
+        composeTestRule.setContent {
+            VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
+                com.example.ui.screens.LockScreenLyricsContent(
+                    state = com.example.playback.LockScreenLyricsState(
+                        hasMedia = true,
+                        title = "Starlight Drift",
+                        artist = "Vesper Ensemble",
+                        lyrics = sampleLyrics,
+                        isPlaying = true,
+                        durationMs = 180_000L,
+                        lockScreenLyricsEnabled = true,
+                        lockScreenOledBlack = true,
+                        lockScreenShowControls = true,
+                        lyricsFontSizeSp = 23f
+                    ),
+                    progressFlow = progressFlow,
+                    onSeekToMs = {},
+                    onPlayPause = { playPauseClicks++ },
+                    onPrevious = {},
+                    onNext = { nextClicks++ },
+                    onOpenVesper = {},
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("lock_screen_lyrics_root").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lock_screen_lyrics_clock").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lock_screen_lyrics_track_title").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lyrics_synced_view").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lock_screen_lyrics_controls").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("lock_screen_lyrics_play_pause").performClick()
+        composeTestRule.onNodeWithTag("lock_screen_lyrics_next").performClick()
+        composeTestRule.onNodeWithTag("lock_screen_lyrics_dismiss_bar").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(1, playPauseClicks)
+        assertEquals(1, nextClicks)
+        assertTrue(dismissed)
+    }
+
+    @Test
+    fun `SettingsScreen exposes Lyrics & Lock Screen toggles, text size pills, and live preview action`() {
+        var lockLyricsEnabled = false
+        var oledBlack = false
+        var lyricsSize = 23f
+        var previewClicked = false
+
+        composeTestRule.setContent {
+            VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
+                com.example.ui.screens.SettingsScreen(
+                    preferences = UserPreferences(
+                        lockScreenLyricsEnabled = lockLyricsEnabled,
+                        lockScreenOledBlack = oledBlack,
+                        lyricsFontSizeSp = lyricsSize
+                    ),
+                    onBack = {},
+                    onDefaultSpeedChange = {},
+                    onSkipSecondsChange = {},
+                    onResumeEnabledChange = {},
+                    onBackgroundAudioEnabledChange = {},
+                    onSubtitleStyleChange = {},
+                    onSubtitleFontSizeChange = {},
+                    onLockScreenLyricsEnabledChange = { lockLyricsEnabled = it },
+                    onLockScreenOledBlackChange = { oledBlack = it },
+                    onLyricsFontSizeChange = { lyricsSize = it },
+                    onPreviewLockScreenLyrics = { previewClicked = true },
+                    onThemeModeChange = {},
+                    onAccentOptionChange = {},
+                    onOpenAbout = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_section_lyrics").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_lock_screen_lyrics_switch").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("settings_lock_screen_oled_switch").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("settings_lyrics_size_row").performScrollTo()
+        composeTestRule.onNodeWithTag("settings_lyrics_size_27").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("settings_preview_lock_screen_lyrics").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(lockLyricsEnabled)
+        assertTrue(oledBlack)
+        assertEquals(27f, lyricsSize)
+        assertTrue(previewClicked)
     }
 }

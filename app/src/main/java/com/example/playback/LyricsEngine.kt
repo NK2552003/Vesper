@@ -8,6 +8,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.Locale
 
 data class LyricLine(
     val timeMs: Long,
@@ -117,12 +119,75 @@ object LyricsEngine {
         return result
     }
 
+    fun formatTimestamp(timeMs: Long): String {
+        val clamped = timeMs.coerceAtLeast(0L)
+        val minutes = clamped / 60_000L
+        val seconds = (clamped % 60_000L) / 1_000L
+        val centis = (clamped % 1_000L) / 10L
+        return String.format(Locale.US, "[%02d:%02d.%02d]", minutes, seconds, centis)
+    }
+
+    fun serializeToLrc(lyrics: SongLyrics): String {
+        return if (lyrics.isSynced) {
+            lyrics.lines.joinToString("\n") { line ->
+                "${formatTimestamp(line.timeMs)}${line.text}"
+            }
+        } else {
+            lyrics.lines.joinToString("\n") { it.text }
+        }
+    }
+
+    fun applyOffset(lyrics: SongLyrics, offsetMs: Long): SongLyrics {
+        if (!lyrics.isSynced || offsetMs == 0L) return lyrics
+        return lyrics.copy(
+            lines = lyrics.lines.map { line ->
+                line.copy(timeMs = (line.timeMs + offsetMs).coerceAtLeast(0L))
+            }.sortedBy { it.timeMs }
+        )
+    }
+
+    private fun customLyricsFileFor(context: Context, uri: Uri): File {
+        val dir = File(context.filesDir, "custom_lyrics").apply { mkdirs() }
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(uri.toString().toByteArray(StandardCharsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(24)
+        return File(dir, "$digest.lrc")
+    }
+
+    suspend fun saveCustomLyrics(
+        context: Context,
+        uri: Uri,
+        rawText: String
+    ): SongLyrics? = withContext(Dispatchers.IO) {
+        val file = customLyricsFileFor(context, uri)
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) {
+            runCatching { if (file.exists()) file.delete() }
+            return@withContext null
+        }
+        val parsed = parseLrc(trimmed, sourceLabel = "Edited") ?: return@withContext null
+        runCatching {
+            file.writeText(trimmed, StandardCharsets.UTF_8)
+        }
+        parsed
+    }
+
     suspend fun detectLyricsForMedia(
         context: Context,
         uri: Uri?,
         title: String
     ): SongLyrics? = withContext(Dispatchers.IO) {
         if (uri == null) return@withContext null
+
+        // 0. Check user-edited custom lyrics stored in app-private storage first
+        val customFile = customLyricsFileFor(context, uri)
+        if (customFile.exists() && customFile.isFile && customFile.canRead()) {
+            val parsed = runCatching {
+                parseLrc(customFile.readText(StandardCharsets.UTF_8), sourceLabel = "Edited")
+            }.getOrNull()
+            if (parsed != null) return@withContext parsed
+        }
 
         // 1. Check for sidecar .lrc / .txt file next to the local audio file
         val filePath = resolveLocalFilePath(context, uri)

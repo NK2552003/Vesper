@@ -74,6 +74,25 @@ class FavoriteMediaRepository(
 
     suspend fun isFavorite(uriString: String): Boolean = dao.isFavorite(uriString)
 
+    suspend fun setFavorite(
+        uriString: String,
+        title: String,
+        mediaKind: String,
+        durationMs: Long = 0L,
+        thumbnailPath: String? = null
+    ) {
+        dao.upsert(
+            FavoriteMediaEntity(
+                uriString = uriString,
+                title = title,
+                mediaKind = mediaKind,
+                durationMs = durationMs,
+                thumbnailPath = thumbnailPath,
+                addedAtMs = System.currentTimeMillis()
+            )
+        )
+    }
+
     suspend fun removeFavorite(uriString: String) = dao.deleteByUri(uriString)
 
     suspend fun clearAll() = dao.clearAll()

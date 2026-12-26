@@ -2,7 +2,7 @@
 <resources>
     <style name="Theme.Vesper.Splash" parent="Theme.MyApplication">
         <item name="android:windowSplashScreenBackground">@color/vesper_bg</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">@color/vesper_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_vesper_splash_logo</item>
+        <item name="android:windowSplashScreenAnimationDuration">720</item>
     </style>
 </resources>

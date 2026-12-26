@@ -32,13 +32,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,12 +54,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,9 +83,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.NowPlayingLayoutStyle
 import com.example.data.SkipLengthPresets
 import com.example.data.UserPreferences
+import com.example.data.VisualizerStyle
+import com.example.playback.EqualizerPreset
+import com.example.playback.EqualizerState
 import com.example.playback.PlaybackSpeedPresets
+import com.example.playback.ReverbPreset
+import com.example.playback.SleepTimerOption
 import com.example.playback.formatSpeedLabel
 import com.example.ui.components.SegmentedToggleOption
 import com.example.ui.components.VesperFloatingGlassHeader
@@ -123,9 +137,28 @@ fun SettingsScreen(
     onBackgroundAudioEnabledChange: (Boolean) -> Unit,
     onAutoPipEnabledChange: (Boolean) -> Unit = {},
     onAutoRotateVideoChange: (Boolean) -> Unit = {},
+    equalizer: EqualizerState = EqualizerState(),
+    sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF,
+    onEqualizerEnabledChange: (Boolean) -> Unit = {},
+    onSelectEqualizerPreset: (EqualizerPreset) -> Unit = {},
+    onSelectReverbPreset: (ReverbPreset) -> Unit = {},
+    onLoudnessNormalizationChange: (Boolean) -> Unit = {},
+    onCrossfadeSecondsChange: (Int) -> Unit = {},
+    onGaplessPlaybackChange: (Boolean) -> Unit = {},
+    onSmoothAudioFadesChange: (Boolean) -> Unit = {},
+    onAutoplaySimilarChange: (Boolean) -> Unit = {},
+    onSelectSleepTimer: (SleepTimerOption) -> Unit = {},
+    onNowPlayingLayoutChange: (NowPlayingLayoutStyle) -> Unit = {},
+    onVisualizerStyleChange: (VisualizerStyle) -> Unit = {},
     onSubtitleStyleChange: (SubtitleStylePreset) -> Unit,
     onSubtitleColorChange: (SubtitleColorOption) -> Unit = {},
     onSubtitleFontSizeChange: (Float) -> Unit,
+    onLockScreenLyricsEnabledChange: (Boolean) -> Unit = {},
+    onLockScreenOledBlackChange: (Boolean) -> Unit = {},
+    onLockScreenShowControlsChange: (Boolean) -> Unit = {},
+    onLyricsFontSizeChange: (Float) -> Unit = {},
+    onKeepScreenAwakeOnLyricsChange: (Boolean) -> Unit = {},
+    onPreviewLockScreenLyrics: () -> Unit = {},
     onGestureBrightnessVolumeChange: (Boolean) -> Unit = {},
     onGestureHorizontalSeekChange: (Boolean) -> Unit = {},
     onGestureDoubleTapSeekChange: (Boolean) -> Unit = {},
@@ -139,6 +172,15 @@ fun SettingsScreen(
     onClearStreamHistory: () -> Unit = {},
     storageStatusMessage: String? = null,
     onDismissStorageStatus: () -> Unit = {},
+    onPrivateSessionChange: (Boolean) -> Unit = {},
+    onReducedMotionChange: (Boolean) -> Unit = {},
+    onReducedTransparencyChange: (Boolean) -> Unit = {},
+    onCrashLoggingConsentChange: (Boolean) -> Unit = {},
+    onExportBackupJson: () -> Unit = {},
+    onImportBackupJson: () -> Unit = {},
+    onOpenWifiTransfer: () -> Unit = {},
+    onClearCrashLog: () -> Unit = {},
+    onDeleteAllAppData: () -> Unit = {},
     isPipSupported: Boolean = true,
     onOpenAbout: () -> Unit,
     showBackButton: Boolean = false,
@@ -154,6 +196,7 @@ fun SettingsScreen(
     val isHeaderScrolled by remember {
         derivedStateOf { settingsScrollState.value > 12 }
     }
+    var showDeleteAllConfirm by remember { mutableStateOf(false) }
 
     BackHandler(enabled = handleBack, onBack = onBack)
 
@@ -271,6 +314,237 @@ fun SettingsScreen(
                     onCheckedChange = onAutoRotateVideoChange,
                     testTag = "settings_auto_rotate_switch"
                 )
+            }
+
+            // 1B. Sound & Audio Section (Equalizer, Reverb, Normalization, Crossfade, Gapless, Sleep Timer & Stage)
+            SettingsSectionCard(
+                title = stringResource(R.string.settings_section_sound_audio),
+                sectionTestTag = "settings_section_sound_audio"
+            ) {
+                ToggleSettingRow(
+                    title = stringResource(R.string.qs_equalizer),
+                    subtitle = if (equalizer.enabled) equalizer.preset.name.lowercase().replaceFirstChar { it.uppercase() } else stringResource(R.string.settings_crossfade_off),
+                    checked = equalizer.enabled,
+                    onCheckedChange = onEqualizerEnabledChange,
+                    testTag = "settings_eq_switch"
+                )
+
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("settings_eq_presets_row"),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val eqPresets = listOf(
+                        EqualizerPreset.FLAT to stringResource(R.string.qs_eq_preset_flat),
+                        EqualizerPreset.CINEMA to stringResource(R.string.qs_eq_preset_cinema),
+                        EqualizerPreset.VOICE to stringResource(R.string.qs_eq_preset_voice),
+                        EqualizerPreset.BASS to stringResource(R.string.qs_eq_preset_bass),
+                        EqualizerPreset.ACOUSTIC to stringResource(R.string.qs_eq_preset_acoustic),
+                        EqualizerPreset.NIGHT to stringResource(R.string.qs_eq_preset_night)
+                    )
+                    eqPresets.forEach { (preset, label) ->
+                        SelectionChip(
+                            label = label,
+                            selected = equalizer.enabled && equalizer.preset == preset,
+                            onClick = { onSelectEqualizerPreset(preset) },
+                            testTag = "settings_eq_preset_${preset.name.lowercase()}"
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(spacing.lg))
+
+                Text(
+                    text = stringResource(R.string.qs_reverb_label),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("settings_reverb_row"),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ReverbPreset.entries.forEach { preset ->
+                        SelectionChip(
+                            label = preset.label,
+                            selected = equalizer.reverbPreset == preset,
+                            onClick = { onSelectReverbPreset(preset) },
+                            testTag = "settings_reverb_${preset.name.lowercase()}"
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(spacing.lg))
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.qs_loudness_norm_title),
+                    subtitle = stringResource(R.string.qs_loudness_norm_subtitle),
+                    checked = equalizer.loudnessNormalizationEnabled,
+                    onCheckedChange = onLoudnessNormalizationChange,
+                    testTag = "settings_loudness_norm_switch"
+                )
+
+                Spacer(modifier = Modifier.height(spacing.lg))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_crossfade_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = if (preferences.crossfadeSeconds <= 0) {
+                            stringResource(R.string.settings_crossfade_off)
+                        } else {
+                            stringResource(R.string.settings_crossfade_seconds_format, preferences.crossfadeSeconds)
+                        },
+                        style = VesperTheme.timecodeStyle,
+                        color = colors.accent,
+                        modifier = Modifier.testTag("settings_crossfade_value")
+                    )
+                }
+                Slider(
+                    value = preferences.crossfadeSeconds.toFloat(),
+                    onValueChange = { onCrossfadeSecondsChange(it.roundToInt().coerceIn(0, 12)) },
+                    valueRange = 0f..12f,
+                    steps = 11,
+                    colors = SliderDefaults.colors(
+                        thumbColor = colors.accent,
+                        activeTrackColor = colors.accent,
+                        inactiveTrackColor = colors.panelElevated
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_crossfade_slider")
+                )
+
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.settings_gapless_title),
+                    subtitle = stringResource(R.string.settings_gapless_subtitle),
+                    checked = preferences.gaplessPlaybackEnabled,
+                    onCheckedChange = onGaplessPlaybackChange,
+                    testTag = "settings_gapless_switch"
+                )
+
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.settings_smooth_fades_title),
+                    subtitle = stringResource(R.string.settings_smooth_fades_subtitle),
+                    checked = preferences.smoothAudioFadesEnabled,
+                    onCheckedChange = onSmoothAudioFadesChange,
+                    testTag = "settings_smooth_fades_switch"
+                )
+
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.settings_autoplay_title),
+                    subtitle = stringResource(R.string.settings_autoplay_subtitle),
+                    checked = preferences.autoplaySimilarEnabled,
+                    onCheckedChange = onAutoplaySimilarChange,
+                    testTag = "settings_autoplay_switch"
+                )
+
+                Spacer(modifier = Modifier.height(spacing.lg))
+
+                Text(
+                    text = stringResource(R.string.settings_sleep_timer_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("settings_sleep_timer_row"),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val sleepOptions = listOf(
+                        SleepTimerOption.OFF to stringResource(R.string.qs_sleep_off),
+                        SleepTimerOption.MIN_15 to stringResource(R.string.qs_sleep_15m),
+                        SleepTimerOption.MIN_30 to stringResource(R.string.qs_sleep_30m),
+                        SleepTimerOption.MIN_45 to stringResource(R.string.qs_sleep_45m),
+                        SleepTimerOption.MIN_60 to stringResource(R.string.qs_sleep_60m),
+                        SleepTimerOption.END_OF_MEDIA to stringResource(R.string.qs_sleep_end_of_media)
+                    )
+                    sleepOptions.forEach { (option, label) ->
+                        SelectionChip(
+                            label = label,
+                            selected = sleepTimerOption == option,
+                            onClick = { onSelectSleepTimer(option) },
+                            testTag = "settings_sleep_${option.name.lowercase()}"
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(spacing.lg))
+
+                Text(
+                    text = stringResource(R.string.settings_now_playing_layout_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("settings_np_layout_row"),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NowPlayingLayoutStyle.entries.forEach { layout ->
+                        SelectionChip(
+                            label = layout.label,
+                            selected = preferences.nowPlayingLayout == layout,
+                            onClick = { onNowPlayingLayoutChange(layout) },
+                            testTag = "settings_np_layout_${layout.name.lowercase()}"
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(spacing.lg))
+
+                Text(
+                    text = stringResource(R.string.settings_visualizer_style_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("settings_visualizer_row"),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    VisualizerStyle.entries.forEach { style ->
+                        SelectionChip(
+                            label = style.label,
+                            selected = preferences.visualizerStyle == style,
+                            onClick = { onVisualizerStyleChange(style) },
+                            testTag = "settings_visualizer_${style.name.lowercase()}"
+                        )
+                    }
+                }
             }
 
             // 2. Subtitles Section
@@ -402,11 +676,11 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(spacing.xs))
 
-                // Live subtitle style & color preview on dark cinema stage
+                // Live subtitle style & color preview on dark cinema stage (24dp outer - 16dp pad = 8dp concentric)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(spacing.itemRadius))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(colors.videoStageBackground)
                         .padding(vertical = 20.dp, horizontal = 16.dp),
                     contentAlignment = Alignment.Center
@@ -419,7 +693,91 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Gestures Section
+            // 3. Lyrics & Lock Screen Section
+            SettingsSectionCard(
+                title = stringResource(R.string.settings_section_lyrics),
+                sectionTestTag = "settings_section_lyrics"
+            ) {
+                ToggleSettingRow(
+                    title = stringResource(R.string.settings_lock_screen_lyrics_title),
+                    subtitle = stringResource(R.string.settings_lock_screen_lyrics_subtitle),
+                    checked = preferences.lockScreenLyricsEnabled,
+                    onCheckedChange = onLockScreenLyricsEnabledChange,
+                    testTag = "settings_lock_screen_lyrics_switch"
+                )
+
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.settings_lock_screen_oled_title),
+                    subtitle = stringResource(R.string.settings_lock_screen_oled_subtitle),
+                    checked = preferences.lockScreenOledBlack,
+                    onCheckedChange = onLockScreenOledBlackChange,
+                    testTag = "settings_lock_screen_oled_switch"
+                )
+
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.settings_lock_screen_controls_title),
+                    subtitle = stringResource(R.string.settings_lock_screen_controls_subtitle),
+                    checked = preferences.lockScreenShowControls,
+                    onCheckedChange = onLockScreenShowControlsChange,
+                    testTag = "settings_lock_screen_controls_switch"
+                )
+
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.settings_keep_awake_lyrics_title),
+                    subtitle = stringResource(R.string.settings_keep_awake_lyrics_subtitle),
+                    checked = preferences.keepScreenAwakeOnLyrics,
+                    onCheckedChange = onKeepScreenAwakeOnLyricsChange,
+                    testTag = "settings_keep_awake_lyrics_switch"
+                )
+
+                Spacer(modifier = Modifier.height(spacing.lg))
+
+                Text(
+                    text = stringResource(R.string.settings_lyrics_size_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(spacing.sm))
+                val lyricSizePresets = listOf(
+                    20f to stringResource(R.string.settings_lyrics_size_compact),
+                    23f to stringResource(R.string.settings_lyrics_size_standard),
+                    27f to stringResource(R.string.settings_lyrics_size_large)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("settings_lyrics_size_row"),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    lyricSizePresets.forEach { (sizeSp, label) ->
+                        SelectionChip(
+                            label = label,
+                            selected = abs(preferences.lyricsFontSizeSp - sizeSp) < 1.5f,
+                            onClick = { onLyricsFontSizeChange(sizeSp) },
+                            testTag = "settings_lyrics_size_${sizeSp.roundToInt()}"
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                StorageActionPill(
+                    label = stringResource(R.string.settings_preview_lock_screen_lyrics),
+                    icon = Icons.Rounded.Lock,
+                    onClick = onPreviewLockScreenLyrics,
+                    testTag = "settings_preview_lock_screen_lyrics"
+                )
+            }
+
+            // 4. Gestures Section
             SettingsSectionCard(
                 title = stringResource(R.string.settings_section_gestures),
                 sectionTestTag = "settings_section_gestures"
@@ -583,7 +941,7 @@ fun SettingsScreen(
                 ) {
                     Surface(
                         color = colors.accentContainer,
-                        shape = RoundedCornerShape(spacing.itemRadius),
+                        shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = spacing.md)
@@ -685,6 +1043,92 @@ fun SettingsScreen(
                 }
             }
 
+            // 5B. Privacy, Backup & Accessibility Section
+            SettingsSectionCard(
+                title = stringResource(R.string.settings_section_privacy_backup),
+                sectionTestTag = "settings_section_privacy_backup"
+            ) {
+                ToggleSettingRow(
+                    title = stringResource(R.string.settings_private_session_title),
+                    subtitle = stringResource(R.string.settings_private_session_subtitle),
+                    checked = preferences.privateSessionEnabled,
+                    onCheckedChange = onPrivateSessionChange,
+                    testTag = "settings_private_session_switch"
+                )
+
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.settings_reduced_motion_title),
+                    subtitle = stringResource(R.string.settings_reduced_motion_subtitle),
+                    checked = preferences.reducedMotionEnabled,
+                    onCheckedChange = onReducedMotionChange,
+                    testTag = "settings_reduced_motion_switch"
+                )
+
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.settings_reduced_transparency_title),
+                    subtitle = stringResource(R.string.settings_reduced_transparency_subtitle),
+                    checked = preferences.reducedTransparencyEnabled,
+                    onCheckedChange = onReducedTransparencyChange,
+                    testTag = "settings_reduced_transparency_switch"
+                )
+
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                ToggleSettingRow(
+                    title = stringResource(R.string.settings_crash_logging_title),
+                    subtitle = stringResource(R.string.settings_crash_logging_subtitle),
+                    checked = preferences.crashLoggingConsentEnabled,
+                    onCheckedChange = onCrashLoggingConsentChange,
+                    testTag = "settings_crash_logging_switch"
+                )
+
+                Spacer(modifier = Modifier.height(spacing.lg))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .testTag("settings_privacy_actions_row"),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StorageActionPill(
+                        label = stringResource(R.string.settings_action_export_backup),
+                        icon = Icons.Rounded.Backup,
+                        onClick = onExportBackupJson,
+                        testTag = "settings_export_backup_button"
+                    )
+                    StorageActionPill(
+                        label = stringResource(R.string.settings_action_import_backup),
+                        icon = Icons.Rounded.Download,
+                        onClick = onImportBackupJson,
+                        testTag = "settings_import_backup_button"
+                    )
+                    StorageActionPill(
+                        label = stringResource(R.string.settings_action_wifi_transfer),
+                        icon = Icons.Rounded.Wifi,
+                        onClick = onOpenWifiTransfer,
+                        testTag = "settings_wifi_transfer_button"
+                    )
+                    StorageActionPill(
+                        label = stringResource(R.string.settings_action_clear_crash_log),
+                        icon = Icons.Rounded.CleaningServices,
+                        onClick = onClearCrashLog,
+                        testTag = "settings_clear_crash_log_button"
+                    )
+                    StorageActionPill(
+                        label = stringResource(R.string.settings_action_delete_all_data),
+                        icon = Icons.Rounded.DeleteOutline,
+                        onClick = { showDeleteAllConfirm = true },
+                        testTag = "settings_delete_all_data_button"
+                    )
+                }
+            }
+
             // 6. About & Licenses Section
             SettingsSectionCard(
                 title = stringResource(R.string.settings_section_about_licenses),
@@ -765,6 +1209,7 @@ fun SettingsScreen(
             isScrolled = isHeaderScrolled,
             backdropState = backdropState,
             maxWidth = 760.dp,
+            leadingIsIconButton = showBackButton,
             leading = if (showBackButton) {
                 {
                     IconButton(
@@ -783,6 +1228,44 @@ fun SettingsScreen(
             headerTestTag = "settings_floating_header",
             modifier = Modifier.align(Alignment.TopCenter)
         )
+
+        if (showDeleteAllConfirm) {
+            AlertDialog(
+                onDismissRequest = { showDeleteAllConfirm = false },
+                containerColor = colors.panel,
+                titleContentColor = colors.textPrimary,
+                textContentColor = colors.textSecondary,
+                modifier = Modifier.testTag("settings_delete_all_confirm_dialog"),
+                title = {
+                    Text(
+                        text = stringResource(R.string.settings_delete_all_confirm_title),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Text(text = stringResource(R.string.settings_delete_all_confirm_body))
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showDeleteAllConfirm = false
+                            onDeleteAllAppData()
+                        },
+                        modifier = Modifier.testTag("settings_delete_all_confirm_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_action_delete_all_data),
+                            color = colors.error
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeleteAllConfirm = false }) {
+                        Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                    }
+                }
+            )
+        }
     }
 }
 

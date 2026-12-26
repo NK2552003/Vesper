@@ -29,7 +29,8 @@ enum class LibrarySortOrder {
     NAME_DESC,
     DATE_NEWEST,
     DURATION_DESC,
-    SIZE_DESC
+    SIZE_DESC,
+    PLAY_COUNT_DESC
 }
 
 enum class LibraryMediaFilter {
@@ -549,6 +550,11 @@ object LibraryLogic {
             )
             LibrarySortOrder.SIZE_DESC -> items.sortedWith(
                 compareByDescending<LibraryMediaEntity> { it.sizeBytes }
+                    .thenBy { it.title.lowercase(Locale.US) }
+            )
+            LibrarySortOrder.PLAY_COUNT_DESC -> items.sortedWith(
+                compareByDescending<LibraryMediaEntity> { it.playCount }
+                    .thenByDescending { it.lastPlayedAtMs }
                     .thenBy { it.title.lowercase(Locale.US) }
             )
         }

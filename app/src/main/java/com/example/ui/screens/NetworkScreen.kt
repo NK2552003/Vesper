@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -102,7 +103,8 @@ fun NetworkScreen(
     modifier: Modifier = Modifier,
     isOffline: Boolean = false,
     hasLeftSidebar: Boolean = false,
-    hasMiniPlayer: Boolean = false
+    hasMiniPlayer: Boolean = false,
+    onBack: (() -> Unit)? = null
 ) {
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
@@ -223,7 +225,7 @@ fun NetworkScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(spacing.cardPadding),
+                        .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(spacing.md)
                 ) {
                     TextField(
@@ -442,17 +444,17 @@ fun NetworkScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(spacing.itemRadius))
+                                    .clip(RoundedCornerShape(18.dp))
                                     .background(colors.panel)
                                     .clickable(role = Role.Button) { onPlayUrl(entry.url) }
-                                    .padding(start = spacing.md, end = spacing.xs, top = spacing.sm, bottom = spacing.sm)
+                                    .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
                                     .testTag("network_history_row"),
                                 verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(colors.accentContainer),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -515,12 +517,28 @@ fun NetworkScreen(
             Spacer(modifier = Modifier.height(bottomClearance))
         }
 
-        // Compact top header (clean with sub-heading at top, floating blur pill when scrolled)
+        // Compact top header (clean with sub-heading at top, proper leading back button when nested)
         VesperFloatingGlassHeader(
             title = stringResource(R.string.dock_network),
             subtitle = stringResource(R.string.stream_url_label),
             isScrolled = isHeaderScrolled,
             backdropState = backdropState,
+            leadingIsIconButton = onBack != null,
+            leading = onBack?.let { backAction ->
+                {
+                    IconButton(
+                        onClick = backAction,
+                        modifier = Modifier.testTag("browse_network_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.cd_back),
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            },
             maxWidth = 920.dp,
             headerTestTag = "network_floating_header",
             modifier = Modifier.align(Alignment.TopCenter)

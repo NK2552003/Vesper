@@ -200,35 +200,39 @@ fun VesperFloatingGlassHeader(
                         if (leading != null) {
                             leading()
                         }
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 6.dp)
-                        ) {
-                            Text(
-                                text = title,
-                                style = if (showFloating) {
-                                    MaterialTheme.typography.titleMedium
-                                } else {
-                                    MaterialTheme.typography.titleLarge
-                                },
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.semantics { heading() }
-                            )
-                            AnimatedVisibility(
-                                visible = !subtitle.isNullOrBlank() && !showFloating,
-                                enter = expandVertically(tween(150)) + fadeIn(tween(150)),
-                                exit = shrinkVertically(tween(140)) + fadeOut(tween(120))
+                        if (title.isNotBlank() || !subtitle.isNullOrBlank()) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 6.dp)
                             ) {
-                                Text(
-                                    text = subtitle.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (title.isNotBlank()) {
+                                    Text(
+                                        text = title,
+                                        style = if (showFloating) {
+                                            MaterialTheme.typography.titleMedium
+                                        } else {
+                                            MaterialTheme.typography.titleLarge
+                                        },
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.semantics { heading() }
+                                    )
+                                }
+                                AnimatedVisibility(
+                                    visible = !subtitle.isNullOrBlank() && !showFloating,
+                                    enter = expandVertically(tween(150)) + fadeIn(tween(150)),
+                                    exit = shrinkVertically(tween(140)) + fadeOut(tween(120))
+                                ) {
+                                    Text(
+                                        text = subtitle.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }

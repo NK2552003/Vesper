@@ -35,4 +35,10 @@ interface LibraryDao {
 
     @Query("DELETE FROM library_media WHERE uriString = :uriString")
     suspend fun deleteMediaByUri(uriString: String)
+
+    @Query("DELETE FROM library_media")
+    suspend fun clearAllMedia()
+
+    @Query("DELETE FROM library_folders")
+    suspend fun clearAllFolders()
 }

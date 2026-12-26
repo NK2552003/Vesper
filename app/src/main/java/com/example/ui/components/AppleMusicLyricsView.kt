@@ -26,7 +26,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,7 +91,17 @@ fun AppleMusicLyricsView(
     progressFlow: StateFlow<PlaybackProgress>,
     onSeekToMs: (Long) -> Unit,
     onImportLyrics: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fontSizeSp: Float = 23f,
+    lyricsOffsetMs: Long = 0L,
+    onAdjustLyricsOffset: ((Long) -> Unit)? = null,
+    onResetLyricsOffset: (() -> Unit)? = null,
+    onEditLyricsClick: (() -> Unit)? = null,
+    onShareLyricCardClick: ((String?) -> Unit)? = null,
+    isLockScreenLyricsEnabled: Boolean = false,
+    onToggleLockScreenLyrics: (() -> Unit)? = null,
+    onPreviewLockScreenLyrics: (() -> Unit)? = null,
+    showBottomActions: Boolean = true
 ) {
     val colors = VesperTheme.colors
 
@@ -117,30 +134,64 @@ fun AppleMusicLyricsView(
                 color = colors.textSecondary,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(20.dp))
-            Surface(
-                onClick = onImportLyrics,
-                shape = RoundedCornerShape(999.dp),
-                color = colors.accentContainer,
-                contentColor = colors.onAccentContainer,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("lyrics_import_button")
-            ) {
+            if (showBottomActions) {
+                Spacer(modifier = Modifier.height(20.dp))
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.UploadFile,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.lyrics_import_action),
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    Surface(
+                        onClick = onImportLyrics,
+                        shape = RoundedCornerShape(999.dp),
+                        color = colors.accentContainer,
+                        contentColor = colors.onAccentContainer,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("lyrics_import_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.UploadFile,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.lyrics_import_action),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                    if (onEditLyricsClick != null) {
+                        Surface(
+                            onClick = onEditLyricsClick,
+                            shape = RoundedCornerShape(999.dp),
+                            color = colors.panelElevated,
+                            contentColor = colors.textPrimary,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("lyrics_write_empty_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.lyrics_edit_action),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -148,20 +199,26 @@ fun AppleMusicLyricsView(
     }
 
     // Recompose ONLY when activeIndex changes — zero churn on 100ms progress ticks!
-    val activeIndexFlow = remember(lyrics, progressFlow) {
+    val activeIndexFlow = remember(lyrics, progressFlow, lyricsOffsetMs) {
         progressFlow
             .map { progress ->
                 if (lyrics.isSynced) {
-                    LyricsEngine.findActiveLineIndex(lyrics.lines, progress.positionMs)
+                    LyricsEngine.findActiveLineIndex(
+                        lyrics.lines,
+                        (progress.positionMs + lyricsOffsetMs).coerceAtLeast(0L)
+                    )
                 } else {
                     -1
                 }
             }
             .distinctUntilChanged()
     }
-    val initialActiveIndex = remember(lyrics) {
+    val initialActiveIndex = remember(lyrics, lyricsOffsetMs) {
         if (lyrics.isSynced) {
-            LyricsEngine.findActiveLineIndex(lyrics.lines, progressFlow.value.positionMs)
+            LyricsEngine.findActiveLineIndex(
+                lyrics.lines,
+                (progressFlow.value.positionMs + lyricsOffsetMs).coerceAtLeast(0L)
+            )
         } else {
             -1
         }
@@ -204,11 +261,12 @@ fun AppleMusicLyricsView(
         }
     }
 
+    val clampedFontSize = fontSizeSp.coerceIn(18f, 30f)
     val baseLyricStyle = MaterialTheme.typography.headlineSmall
-    val constantLyricStyle = remember(baseLyricStyle) {
+    val constantLyricStyle = remember(baseLyricStyle, clampedFontSize) {
         baseLyricStyle.copy(
-            fontSize = 23.sp,
-            lineHeight = 31.sp,
+            fontSize = clampedFontSize.sp,
+            lineHeight = (clampedFontSize * 1.35f).sp,
             fontWeight = FontWeight.Bold
         )
     }
@@ -276,19 +334,140 @@ fun AppleMusicLyricsView(
             }
         }
 
-        // Unobtrusive borderless .lrc replace action tucked quietly at bottom-end (zero top bar/box)
-        IconButton(
-            onClick = onImportLyrics,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .testTag("lyrics_replace_button")
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.UploadFile,
-                contentDescription = stringResource(R.string.lyrics_import_short),
-                tint = colors.textMuted.copy(alpha = 0.65f),
-                modifier = Modifier.size(18.dp)
-            )
+        // Unobtrusive borderless utility controls tucked quietly along the bottom edge
+        if (showBottomActions) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+            ) {
+                if (lyrics.isSynced && onAdjustLyricsOffset != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { onAdjustLyricsOffset(-250L) },
+                            modifier = Modifier.testTag("lyrics_offset_minus")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Remove,
+                                contentDescription = stringResource(R.string.cd_lyrics_offset_earlier),
+                                tint = colors.textMuted.copy(alpha = 0.78f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        if (lyricsOffsetMs != 0L && onResetLyricsOffset != null) {
+                            Surface(
+                                onClick = onResetLyricsOffset,
+                                shape = RoundedCornerShape(999.dp),
+                                color = colors.panelElevated,
+                                contentColor = colors.accent,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("lyrics_offset_reset")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                ) {
+                                    val sign = if (lyricsOffsetMs > 0L) "+" else ""
+                                    Text(
+                                        text = "${sign}${String.format(java.util.Locale.US, "%.2fs", lyricsOffsetMs / 1000f)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(
+                            onClick = { onAdjustLyricsOffset(250L) },
+                            modifier = Modifier.testTag("lyrics_offset_plus")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = stringResource(R.string.cd_lyrics_offset_later),
+                                tint = colors.textMuted.copy(alpha = 0.78f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(modifier = Modifier.size(1.dp))
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (onShareLyricCardClick != null) {
+                        IconButton(
+                            onClick = {
+                                val currentLine = lyrics.lines.getOrNull(activeIndex)?.text
+                                onShareLyricCardClick(currentLine)
+                            },
+                            modifier = Modifier.testTag("lyrics_share_card_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Image,
+                                contentDescription = stringResource(R.string.cd_share_lyric_card),
+                                tint = colors.textMuted.copy(alpha = 0.72f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (onEditLyricsClick != null) {
+                        IconButton(
+                            onClick = onEditLyricsClick,
+                            modifier = Modifier.testTag("lyrics_edit_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = stringResource(R.string.cd_edit_lyrics),
+                                tint = colors.textMuted.copy(alpha = 0.72f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (onToggleLockScreenLyrics != null) {
+                        IconButton(
+                            onClick = onToggleLockScreenLyrics,
+                            modifier = Modifier.testTag("lyrics_lock_screen_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isLockScreenLyricsEnabled) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                contentDescription = stringResource(R.string.cd_toggle_lock_screen_lyrics),
+                                tint = if (isLockScreenLyricsEnabled) colors.accent else colors.textMuted.copy(alpha = 0.65f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (onPreviewLockScreenLyrics != null) {
+                        IconButton(
+                            onClick = onPreviewLockScreenLyrics,
+                            modifier = Modifier.testTag("lyrics_lock_screen_preview_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenInFull,
+                                contentDescription = stringResource(R.string.cd_preview_lock_screen_lyrics),
+                                tint = colors.textMuted.copy(alpha = 0.65f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onImportLyrics,
+                        modifier = Modifier.testTag("lyrics_replace_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.UploadFile,
+                            contentDescription = stringResource(R.string.lyrics_import_short),
+                            tint = colors.textMuted.copy(alpha = 0.65f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

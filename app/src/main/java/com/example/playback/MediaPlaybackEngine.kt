@@ -58,7 +58,8 @@ class MediaPlaybackEngine(
     private val onSaveProgress: (uri: Uri, title: String, kind: MediaKind, positionMs: Long, durationMs: Long) -> Unit,
     private val onMediaOpened: (uri: Uri, title: String, kind: MediaKind, positionMs: Long, durationMs: Long) -> Unit,
     private val onStreamOpened: (url: String, title: String, protocol: String) -> Unit,
-    private val onMediaMissing: (uri: Uri) -> Unit
+    private val onMediaMissing: (uri: Uri) -> Unit,
+    private val onRequestAutoplayNext: ((currentUri: Uri) -> List<PlaylistItem>)? = null
 ) {
     private val _state = MutableStateFlow(PlaybackSnapshot())
     val state: StateFlow<PlaybackSnapshot> = _state.asStateFlow()
@@ -78,6 +79,7 @@ class MediaPlaybackEngine(
     private var sleepTimerJob: Job? = null
     private var reconnectJob: Job? = null
     private var seekCommitJob: Job? = null
+    private var audioFadeJob: Job? = null
 
     @Volatile
     private var loadGeneration: Long = 0L
@@ -89,6 +91,7 @@ class MediaPlaybackEngine(
     private var userStopped: Boolean = false
     private var isAppInForeground: Boolean = true
     private var lastPersistedTimeMs: Long = 0L
+    private var smoothAudioFadesEnabled: Boolean = true
     private var shuffleHistory: MutableList<Int> = mutableListOf()
 
     private val audioEqualizer = VesperAudioEqualizer()
@@ -543,12 +546,49 @@ class MediaPlaybackEngine(
         if (player.playbackState == Player.STATE_ENDED) {
             player.seekTo(0L)
         }
-        player.play()
+        audioFadeJob?.cancel()
+        val targetVol = current.effectiveVolume
+        if (smoothAudioFadesEnabled && !current.isMuted && targetVol > 0.05f && current.mediaKind == MediaKind.AUDIO) {
+            player.volume = (targetVol * 0.15f).coerceIn(0f, 1f)
+            player.play()
+            audioFadeJob = scope.launch {
+                val steps = 6
+                for (step in 1..steps) {
+                    delay(25L)
+                    if (!player.playWhenReady) break
+                    val frac = 0.15f + 0.85f * (step.toFloat() / steps.toFloat())
+                    player.volume = (_state.value.effectiveVolume * frac).coerceIn(0f, 1f)
+                }
+                player.volume = _state.value.effectiveVolume
+            }
+        } else {
+            player.volume = targetVol
+            player.play()
+        }
     }
 
     fun pause() {
-        player.pause()
-        persistCurrentProgress(force = true)
+        audioFadeJob?.cancel()
+        val current = _state.value
+        if (smoothAudioFadesEnabled && !current.isMuted && current.effectiveVolume > 0.05f &&
+            current.mediaKind == MediaKind.AUDIO && player.isPlaying
+        ) {
+            val startVol = player.volume.coerceIn(0f, 1f)
+            audioFadeJob = scope.launch {
+                val steps = 5
+                for (step in 1..steps) {
+                    delay(24L)
+                    val frac = 1f - (step.toFloat() / steps.toFloat())
+                    player.volume = (startVol * frac).coerceIn(0f, 1f)
+                }
+                player.pause()
+                player.volume = _state.value.effectiveVolume
+                persistCurrentProgress(force = true)
+            }
+        } else {
+            player.pause()
+            persistCurrentProgress(force = true)
+        }
     }
 
     fun togglePlayPause() {
@@ -596,6 +636,7 @@ class MediaPlaybackEngine(
         VesperPlayerHolder.spectrumProcessor.resetBands()
         stopPositionPolling()
         shuffleHistory.clear()
+        audioFadeJob?.cancel()
         player.playWhenReady = false
         player.stop()
         player.clearMediaItems()
@@ -609,6 +650,10 @@ class MediaPlaybackEngine(
                 playbackSpeed = getDefaultSpeed(),
                 isShuffleEnabled = current.isShuffleEnabled,
                 repeatMode = current.repeatMode,
+                autoplayEnabled = current.autoplayEnabled,
+                crossfadeSeconds = current.crossfadeSeconds,
+                gaplessEnabled = current.gaplessEnabled,
+                queueHistory = current.queueHistory,
                 equalizer = current.equalizer,
                 audioDelayMs = current.audioDelayMs
             )
@@ -794,6 +839,71 @@ class MediaPlaybackEngine(
         _state.update { it.copy(equalizer = next) }
     }
 
+    fun setReverbPreset(preset: ReverbPreset) {
+        val next = _state.value.equalizer.copy(reverbPreset = preset)
+        audioEqualizer.attachAudioSession(player.audioSessionId)
+        audioEqualizer.applyState(next)
+        _state.update { it.copy(equalizer = next) }
+    }
+
+    fun setLoudnessNormalization(enabled: Boolean) {
+        val next = _state.value.equalizer.copy(loudnessNormalizationEnabled = enabled)
+        audioEqualizer.attachAudioSession(player.audioSessionId)
+        audioEqualizer.applyState(next)
+        _state.update { it.copy(equalizer = next) }
+    }
+
+    fun setCrossfadeSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 12)
+        _state.update { it.copy(crossfadeSeconds = clamped) }
+    }
+
+    fun setGaplessEnabled(enabled: Boolean) {
+        _state.update { it.copy(gaplessEnabled = enabled) }
+    }
+
+    fun setSmoothAudioFadesEnabled(enabled: Boolean) {
+        smoothAudioFadesEnabled = enabled
+    }
+
+    fun setAutoplayEnabled(enabled: Boolean) {
+        _state.update { it.copy(autoplayEnabled = enabled) }
+    }
+
+    fun setLyricsOffsetMs(offsetMs: Long) {
+        val clamped = offsetMs.coerceIn(-10_000L, 10_000L)
+        _state.update { it.copy(lyricsOffsetMs = clamped) }
+    }
+
+    fun adjustLyricsOffsetMs(deltaMs: Long) {
+        setLyricsOffsetMs(_state.value.lyricsOffsetMs + deltaMs)
+    }
+
+    fun saveEditedLyrics(rawText: String, onSaved: ((SongLyrics?) -> Unit)? = null) {
+        val targetUri = _state.value.mediaUri ?: return
+        activeLyricsJob?.cancel()
+        activeLyricsJob = scope.launch {
+            val saved = LyricsEngine.saveCustomLyrics(appContext, targetUri, rawText)
+            if (_state.value.mediaUri == targetUri) {
+                _state.update { it.copy(lyrics = saved, lyricsOffsetMs = 0L) }
+                onSaved?.invoke(saved)
+            }
+        }
+    }
+
+    fun playHistoryItem(item: PlaylistItem) {
+        val current = _state.value
+        val existingIdx = current.playlist.indexOfFirst { it.uri == item.uri }
+        if (existingIdx >= 0) {
+            playAtIndex(existingIdx)
+        } else {
+            val updated = listOf(item) + current.playlist
+            persistCurrentProgress(force = true)
+            _state.update { it.copy(playlist = updated, currentIndex = 0) }
+            loadPlaylistIndex(0, resumeOverrideMs = 0L)
+        }
+    }
+
     fun toggleVideoMirror() {
         _state.update { it.copy(isVideoMirrored = !it.isVideoMirrored) }
     }
@@ -809,7 +919,7 @@ class MediaPlaybackEngine(
         activeLyricsJob = scope.launch {
             val loaded = LyricsEngine.loadLyricsFromUri(appContext, lrcUri)
             if (_state.value.mediaUri == targetMediaUri && loaded != null) {
-                _state.update { it.copy(lyrics = loaded) }
+                _state.update { it.copy(lyrics = loaded, lyricsOffsetMs = 0L) }
             }
         }
     }
@@ -1021,6 +1131,7 @@ class MediaPlaybackEngine(
         activeLoadJob?.cancel()
         activeSubtitleLoadJob?.cancel()
         activeLyricsJob?.cancel()
+        audioFadeJob?.cancel()
         stopPositionPolling()
         unregisterNetworkCallback()
         audioEqualizer.release()
@@ -1046,10 +1157,20 @@ class MediaPlaybackEngine(
         preserveReconnectState: Boolean = false
     ) {
         val item = _state.value.playlist.getOrNull(index) ?: return
+        val previousSnapshot = _state.value
+        val previousItem = previousSnapshot.playlist.getOrNull(previousSnapshot.currentIndex)
+            ?.takeIf { previousSnapshot.hasMedia && it.uri != item.uri }
+        val updatedHistory = if (previousItem != null) {
+            (listOf(previousItem) + previousSnapshot.queueHistory.filterNot { it.uri == previousItem.uri })
+                .take(MAX_QUEUE_HISTORY)
+        } else {
+            previousSnapshot.queueHistory
+        }
         val generation = ++loadGeneration
         activeLoadJob?.cancel()
         activeSubtitleLoadJob?.cancel()
         activeLyricsJob?.cancel()
+        audioFadeJob?.cancel()
         clearPendingSeek()
         if (!preserveReconnectState) {
             cancelReconnect()
@@ -1063,6 +1184,7 @@ class MediaPlaybackEngine(
         player.playWhenReady = false
         player.stop()
         player.clearMediaItems()
+        player.volume = previousSnapshot.effectiveVolume
 
         val initialSpeed = PlaylistQueueLogic.clampSpeed(getDefaultSpeed())
         emitProgress(resumeOverrideMs?.coerceAtLeast(0L) ?: 0L, 0L, 0L)
@@ -1070,11 +1192,13 @@ class MediaPlaybackEngine(
         _state.update { current ->
             current.copy(
                 currentIndex = index,
+                queueHistory = updatedHistory,
                 mediaUri = item.uri,
                 title = item.title,
                 artist = "",
                 album = "",
                 lyrics = null,
+                lyricsOffsetMs = 0L,
                 isVideoMirrored = false,
                 mediaKind = item.mediaKind,
                 videoWidth = 0,
@@ -1398,6 +1522,21 @@ class MediaPlaybackEngine(
                     loadPlaylistIndex(nextIdx, resumeOverrideMs = 0L)
                     return
                 }
+                if (snapshot.repeatMode == RepeatMode.OFF &&
+                    snapshot.autoplayEnabled &&
+                    snapshot.mediaKind == MediaKind.AUDIO &&
+                    uri != null
+                ) {
+                    val similar = onRequestAutoplayNext?.invoke(uri)
+                        .orEmpty()
+                        .filterNot { candidate -> snapshot.playlist.any { it.uri == candidate.uri } }
+                    if (similar.isNotEmpty()) {
+                        val nextStartIndex = snapshot.playlist.size
+                        _state.update { it.copy(playlist = it.playlist + similar) }
+                        loadPlaylistIndex(nextStartIndex, resumeOverrideMs = 0L)
+                        return
+                    }
+                }
             }
         }
 
@@ -1594,6 +1733,31 @@ class MediaPlaybackEngine(
                 }
 
                 val resolvedDuration = duration ?: _progress.value.durationMs.takeIf { it > 0L } ?: snap.durationMs
+                // Crossfade volume ramp near end of audio tracks when Crossfade is enabled
+                if (snap.mediaKind == MediaKind.AUDIO &&
+                    snap.crossfadeSeconds > 0 &&
+                    !snap.isMuted &&
+                    snap.sleepTimerOption == SleepTimerOption.OFF &&
+                    resolvedDuration > snap.crossfadeSeconds * 1_000L + 2_000L &&
+                    audioFadeJob?.isActive != true
+                ) {
+                    val fadeMs = snap.crossfadeSeconds * 1_000L
+                    val remainingMs = (resolvedDuration - effectivePos).coerceAtLeast(0L)
+                    val targetVol = snap.effectiveVolume
+                    when {
+                        remainingMs in 1L..fadeMs && (snap.canSkipNext || snap.autoplayEnabled) -> {
+                            val frac = (remainingMs.toFloat() / fadeMs.toFloat()).coerceIn(0.05f, 1f)
+                            player.volume = (targetVol * frac).coerceIn(0f, 1f)
+                        }
+                        effectivePos in 0L..fadeMs && snap.queueHistory.isNotEmpty() -> {
+                            val frac = (effectivePos.toFloat() / fadeMs.toFloat()).coerceIn(0.15f, 1f)
+                            player.volume = (targetVol * frac).coerceIn(0f, 1f)
+                        }
+                        kotlin.math.abs(player.volume - targetVol) > 0.02f -> {
+                            player.volume = targetVol
+                        }
+                    }
+                }
                 // Update ONLY the isolated progress StateFlow on ticks so only the seek bar & timecodes redraw!
                 emitProgress(
                     positionMs = effectivePos,
@@ -1895,6 +2059,7 @@ class MediaPlaybackEngine(
         private const val SLEEP_FADE_WINDOW_MS = 10_000L
         private const val MAX_FOLDER_DEPTH = 3
         private const val MAX_FOLDER_ITEMS = 500
+        private const val MAX_QUEUE_HISTORY = 50
         private const val MAX_AUTO_RECONNECT_ATTEMPTS = 3
         private val RECONNECT_BACKOFF_MS = longArrayOf(1_500L, 3_000L, 5_000L)
 

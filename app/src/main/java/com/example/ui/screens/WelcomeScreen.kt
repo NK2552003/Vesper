@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.Button
@@ -96,7 +97,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.Artist
 import com.example.data.FavoriteMediaEntity
+import com.example.data.HomeSectionId
 import com.example.data.LibraryFolderEntity
 import com.example.data.LibraryFolderGroup
 import com.example.data.LibraryLogic
@@ -108,8 +111,13 @@ import com.example.data.LibraryScanProgress
 import com.example.data.LibrarySortOrder
 import com.example.data.LibraryViewMode
 import com.example.data.RecentMediaEntity
+import com.example.data.Track
 import com.example.playback.MediaKind
 import com.example.playback.formatTimecode
+import com.example.ui.components.CustomizeHomeButton
+import com.example.ui.components.CustomizeHomeSectionsDialog
+import com.example.ui.components.HomeFavoriteArtistsSection
+import com.example.ui.components.HomeMadeForYouSection
 import com.example.ui.components.MiniVinylDiscThumb
 import com.example.ui.components.VesperEmptyStateCard
 import com.example.ui.components.VesperFloatingGlassHeader
@@ -179,10 +187,18 @@ fun WelcomeScreen(
     onToggleFavoriteItem: (LibraryMediaEntity) -> Unit = {},
     onPlayFavoritesClick: () -> Unit = {},
     onShuffleMusicClick: () -> Unit = {},
-    isLibraryLoaded: Boolean = true
+    isLibraryLoaded: Boolean = true,
+    onOpenSettingsClick: (() -> Unit)? = null,
+    musicTracks: List<Track> = emptyList(),
+    musicArtists: List<Artist> = emptyList(),
+    homeSectionOrder: List<HomeSectionId> = HomeSectionId.DEFAULT_ORDER,
+    onPlayMusicTracks: (List<Track>, Int, Boolean) -> Unit = { _, _, _ -> },
+    onOpenArtist: (String) -> Unit = {},
+    onUpdateHomeSectionOrder: ((List<HomeSectionId>) -> Unit)? = null
 ) {
     val spacing = VesperTheme.spacing
     val colors = VesperTheme.colors
+    var showCustomizeHomeDialog by rememberSaveable { mutableStateOf(false) }
 
     // Global Home Search across all folders, videos, and audio tracks
     var isGlobalSearchOpen by rememberSaveable { mutableStateOf(false) }
@@ -374,75 +390,117 @@ fun WelcomeScreen(
                             .widthIn(max = 1080.dp)
                     )
                 } else {
-                    // 1. Unified Continue Watching horizontal carousel (includes clear-all & per-item remove)
-                    if (continueWatchingItems.isNotEmpty()) {
-                        ContinueWatchingSection(
-                            items = continueWatchingItems,
-                            thumbnailPathsByUri = thumbnailPathsByUri,
-                            onOpenItem = onOpenRecentClick,
-                            onRemoveItem = onRemoveRecentClick,
-                            onClearAll = onClearRecentsClick,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 1080.dp)
-                        )
+                    val orderedSections = remember(homeSectionOrder) {
+                        if (homeSectionOrder.isEmpty()) HomeSectionId.DEFAULT_ORDER else homeSectionOrder
                     }
-
-                    // 2. Quick Hub Actions (Shuffle Music + Open Any File) & Loved collection
-                    if (audioItemCount > 0 || favorites.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 1080.dp),
-                            verticalArrangement = Arrangement.spacedBy(spacing.sm)
-                        ) {
-                            if (favorites.isNotEmpty()) {
-                                LovedCollectionCard(
-                                    favoriteCount = favorites.size,
-                                    onOpenCollection = { onOpenFolderClick(LibraryLogic.FAVORITES_BUCKET_KEY) },
-                                    onPlayAll = onPlayFavoritesClick,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                    orderedSections.forEach { sectionId ->
+                        when (sectionId) {
+                            HomeSectionId.CONTINUE_WATCHING -> {
+                                if (continueWatchingItems.isNotEmpty()) {
+                                    ContinueWatchingSection(
+                                        items = continueWatchingItems,
+                                        thumbnailPathsByUri = thumbnailPathsByUri,
+                                        onOpenItem = onOpenRecentClick,
+                                        onRemoveItem = onRemoveRecentClick,
+                                        onClearAll = onClearRecentsClick,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .widthIn(max = 1080.dp)
+                                    )
+                                }
                             }
-                            if (audioItemCount > 0) {
-                                HomeQuickHubRow(
-                                    audioCount = audioItemCount,
-                                    onShuffleMusic = onShuffleMusicClick,
-                                    onOpenAnyFile = onOpenFilesClick,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+
+                            HomeSectionId.MADE_FOR_YOU -> {
+                                if (musicTracks.isNotEmpty() && homeMediaFilter != LibraryMediaFilter.VIDEO) {
+                                    HomeMadeForYouSection(
+                                        tracks = musicTracks,
+                                        onPlayTracks = onPlayMusicTracks,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .widthIn(max = 1080.dp)
+                                    )
+                                }
+                            }
+
+                            HomeSectionId.FAVORITE_ARTISTS -> {
+                                if (musicArtists.isNotEmpty() && homeMediaFilter != LibraryMediaFilter.VIDEO) {
+                                    HomeFavoriteArtistsSection(
+                                        artists = musicArtists,
+                                        onOpenArtist = onOpenArtist,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .widthIn(max = 1080.dp)
+                                    )
+                                }
+                            }
+
+                            HomeSectionId.LOVED_AND_QUICK_HUB -> {
+                                if (audioItemCount > 0 || favorites.isNotEmpty()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .widthIn(max = 1080.dp),
+                                        verticalArrangement = Arrangement.spacedBy(spacing.sm)
+                                    ) {
+                                        if (favorites.isNotEmpty()) {
+                                            LovedCollectionCard(
+                                                favoriteCount = favorites.size,
+                                                onOpenCollection = { onOpenFolderClick(LibraryLogic.FAVORITES_BUCKET_KEY) },
+                                                onPlayAll = onPlayFavoritesClick,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                        if (audioItemCount > 0) {
+                                            HomeQuickHubRow(
+                                                audioCount = audioItemCount,
+                                                onShuffleMusic = onShuffleMusicClick,
+                                                onOpenAnyFile = onOpenFilesClick,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            HomeSectionId.FOLDERS -> {
+                                if (isLibraryLoaded || folderGroups.isNotEmpty()) {
+                                    HomeFoldersSection(
+                                        folderGroups = folderGroups,
+                                        hasAnyMedia = libraryMedia.isNotEmpty(),
+                                        homeMediaFilter = homeMediaFilter,
+                                        onHomeMediaFilterChange = onHomeMediaFilterChange,
+                                        viewMode = viewMode,
+                                        columns = gridColumns,
+                                        isScanning = isScanningLibrary,
+                                        onOpenFolder = onOpenFolderClick,
+                                        onAutoScanStorageClick = onAutoScanStorageClick,
+                                        onRescanClick = onRescanFoldersClick,
+                                        emptyCardMinHeight = if (isSoleFoldersEmpty) emptyCardMinHeight else null,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .widthIn(max = 1080.dp)
+                                    )
+                                }
+                            }
+
+                            HomeSectionId.RECENTLY_ADDED -> {
+                                if (recentlyAddedItems.isNotEmpty()) {
+                                    RecentlyAddedSection(
+                                        items = recentlyAddedItems,
+                                        onPlayItem = { idx -> onPlayLibraryItem(recentlyAddedItems, idx) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .widthIn(max = 1080.dp)
+                                    )
+                                }
                             }
                         }
                     }
 
-                    // 3. Organized Hierarchical Folders with All / Videos / Audio filter
-                    if (isLibraryLoaded || folderGroups.isNotEmpty()) {
-                        HomeFoldersSection(
-                            folderGroups = folderGroups,
-                            hasAnyMedia = libraryMedia.isNotEmpty(),
-                            homeMediaFilter = homeMediaFilter,
-                            onHomeMediaFilterChange = onHomeMediaFilterChange,
-                            viewMode = viewMode,
-                            columns = gridColumns,
-                            isScanning = isScanningLibrary,
-                            onOpenFolder = onOpenFolderClick,
-                            onAutoScanStorageClick = onAutoScanStorageClick,
-                            onRescanClick = onRescanFoldersClick,
-                            emptyCardMinHeight = if (isSoleFoldersEmpty) emptyCardMinHeight else null,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 1080.dp)
-                        )
-                    }
-
-                    // 4. Recently Added shelf (surfaces newest auto-detected media entries cleanly)
-                    if (recentlyAddedItems.isNotEmpty()) {
-                        RecentlyAddedSection(
-                            items = recentlyAddedItems,
-                            onPlayItem = { idx -> onPlayLibraryItem(recentlyAddedItems, idx) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 1080.dp)
+                    if (onUpdateHomeSectionOrder != null && (libraryMedia.isNotEmpty() || musicTracks.isNotEmpty())) {
+                        CustomizeHomeButton(
+                            onClick = { showCustomizeHomeDialog = true },
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
                 }
@@ -450,15 +508,23 @@ fun WelcomeScreen(
                 Spacer(modifier = Modifier.height(bottomSpacerHeight))
             }
 
-            // Floating transparent top header with Global Search & Theme switcher
+            if (showCustomizeHomeDialog && onUpdateHomeSectionOrder != null) {
+                CustomizeHomeSectionsDialog(
+                    currentOrder = homeSectionOrder,
+                    onDismiss = { showCustomizeHomeDialog = false },
+                    onSaveOrder = onUpdateHomeSectionOrder
+                )
+            }
+
+            // Floating transparent top header — icon-only brand mark on the left
             VesperFloatingGlassHeader(
-                title = if (hasLeftSidebar) stringResource(R.string.dock_home) else stringResource(R.string.app_name),
-                subtitle = stringResource(R.string.brand_tagline),
+                title = "",
+                subtitle = null,
                 isScrolled = isHeaderScrolled,
                 backdropState = backdropState,
                 isExpanded = showGlobalSearch,
-                leading = if (hasLeftSidebar) null else {
-                    { VesperLogoMark(size = if (isHeaderScrolled) 26.dp else 30.dp) }
+                leading = {
+                    VesperLogoMark(size = if (isHeaderScrolled) 28.dp else 32.dp)
                 },
                 actions = {
                     if (libraryMedia.isNotEmpty()) {
@@ -497,6 +563,19 @@ fun WelcomeScreen(
                         onClick = onCycleThemeClick,
                         testTag = "theme_mode_toggle_button"
                     )
+                    if (onOpenSettingsClick != null) {
+                        IconButton(
+                            onClick = onOpenSettingsClick,
+                            modifier = Modifier.testTag("home_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = stringResource(R.string.cd_open_settings),
+                                tint = colors.textPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
                 },
                 expandedContent = {
                     TextField(
@@ -635,7 +714,7 @@ private fun LovedCollectionCard(
     modifier: Modifier = Modifier
 ) {
     val colors = VesperTheme.colors
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(20.dp)
 
     Row(
         modifier = modifier
@@ -651,15 +730,15 @@ private fun LovedCollectionCard(
             )
             .border(0.75.dp, Color(0xFFE5486A).copy(alpha = 0.28f), shape)
             .clickable(role = Role.Button, onClick = onOpenCollection)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 6.dp)
             .testTag("home_loved_collection_card"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(42.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFFE5486A).copy(alpha = 0.22f)),
             contentAlignment = Alignment.Center
         ) {
@@ -952,7 +1031,7 @@ private fun HomeFolderListRow(
     modifier: Modifier = Modifier
 ) {
     val colors = VesperTheme.colors
-    val thumbShape = RoundedCornerShape(12.dp)
+    val thumbShape = RoundedCornerShape(10.dp)
     val isAudioOnlyFolder = group.audioCount > 0 && group.videoCount == 0
 
     val initialThumb = remember(group.coverThumbnailPath) {
@@ -966,7 +1045,7 @@ private fun HomeFolderListRow(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .padding(6.dp)
             .heightIn(min = 52.dp)
             .testTag("home_folder_card"),
         verticalAlignment = Alignment.CenterVertically,
@@ -974,7 +1053,7 @@ private fun HomeFolderListRow(
     ) {
         Box(
             modifier = Modifier
-                .size(width = 76.dp, height = 52.dp)
+                .size(width = 72.dp, height = 48.dp)
                 .clip(thumbShape)
                 .background(colors.panel.copy(alpha = 0.55f))
                 .border(0.6.dp, colors.divider.copy(alpha = 0.28f), thumbShape),
@@ -1056,7 +1135,7 @@ private fun HomeFolderCard(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(thumbShape)
             .clickable(role = Role.Button, onClick = onClick)
             .testTag("home_folder_card")
     ) {
@@ -1259,7 +1338,7 @@ private fun ContinueWatchingCard(
     Column(
         modifier = Modifier
             .width(236.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(thumbShape)
             .clickable(role = Role.Button, onClick = onClick)
             .testTag("continue_watching_card")
     ) {
@@ -1338,7 +1417,7 @@ private fun ContinueWatchingCard(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(start = 8.dp, end = 8.dp, bottom = 10.dp)
+                    .padding(8.dp)
                     .background(Color(0xC40A0A0D), RoundedCornerShape(999.dp))
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
@@ -1507,7 +1586,7 @@ private fun RecentlyAddedSection(
                 Column(
                     modifier = Modifier
                         .width(164.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(thumbShape)
                         .clickable(role = Role.Button) { onPlayItem(idx) }
                         .testTag("recently_added_card")
                 ) {
@@ -1619,17 +1698,17 @@ private fun HomeGlobalSearchResultsSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(0.6.dp, colors.divider.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(18.dp))
+                        .border(0.6.dp, colors.divider.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
                         .clickable(role = Role.Button) { onPlayItem(idx) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .padding(8.dp)
                         .testTag("home_global_search_result_row"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 56.dp, height = 40.dp)
+                            .size(width = 52.dp, height = 38.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(colors.panel.copy(alpha = 0.6f)),
                         contentAlignment = Alignment.Center

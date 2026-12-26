@@ -173,12 +173,21 @@ fun PlayerControlsOverlay(
             )
         )
     }
-    if (progressFlow == null) {
-        fallbackProgressFlow.value = PlaybackProgress(
-            positionMs = playback.positionMs,
-            bufferedPositionMs = playback.bufferedPositionMs,
-            durationMs = playback.durationMs
-        )
+    androidx.compose.runtime.LaunchedEffect(
+        progressFlow,
+        playback.positionMs,
+        playback.bufferedPositionMs,
+        playback.durationMs
+    ) {
+        if (progressFlow == null) {
+            fallbackProgressFlow.tryEmit(
+                PlaybackProgress(
+                    positionMs = playback.positionMs,
+                    bufferedPositionMs = playback.bufferedPositionMs,
+                    durationMs = playback.durationMs
+                )
+            )
+        }
     }
     val effectiveProgressFlow = progressFlow ?: fallbackProgressFlow
 

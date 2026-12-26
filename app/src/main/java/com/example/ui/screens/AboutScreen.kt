@@ -265,7 +265,7 @@ fun AboutScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(spacing.md),
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(spacing.xs)
                     ) {
                         VesperOpenSourceNotices.forEach { notice ->
@@ -290,6 +290,7 @@ fun AboutScreen(
             isScrolled = isHeaderScrolled,
             backdropState = backdropState,
             maxWidth = 760.dp,
+            leadingIsIconButton = true,
             leading = {
                 IconButton(
                     onClick = onBack,

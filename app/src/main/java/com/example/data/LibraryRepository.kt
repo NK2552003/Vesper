@@ -196,7 +196,17 @@ class LibraryRepository(
         val sizeBytes: Long,
         val dateModifiedMs: Long,
         val width: Int,
-        val height: Int
+        val height: Int,
+        val artist: String = "",
+        val album: String = "",
+        val albumArtist: String = "",
+        val genre: String = "",
+        val year: Int = 0,
+        val trackNumber: Int = 0,
+        val discNumber: Int = 1,
+        val bitrateKbps: Int = 0,
+        val mimeType: String = "",
+        val dateAddedMs: Long = 0L
     )
 
     private suspend fun scanAccessibleDeviceStorage(
@@ -244,13 +254,26 @@ class LibraryRepository(
                     add(MediaStore.MediaColumns.SIZE)
                     add(MediaStore.MediaColumns.DATE_MODIFIED)
                     add(MediaStore.MediaColumns.DURATION)
+                    add(MediaStore.MediaColumns.DATE_ADDED)
+                    add(MediaStore.MediaColumns.MIME_TYPE)
                     if (kind == MediaKind.VIDEO) {
                         add(MediaStore.MediaColumns.WIDTH)
                         add(MediaStore.MediaColumns.HEIGHT)
                     } else {
+                        add(MediaStore.Audio.AudioColumns.TITLE)
+                        add(MediaStore.Audio.AudioColumns.ARTIST)
+                        add(MediaStore.Audio.AudioColumns.ALBUM)
+                        add(MediaStore.Audio.AudioColumns.YEAR)
+                        add(MediaStore.Audio.AudioColumns.TRACK)
                         add(MediaStore.Audio.AudioColumns.IS_RINGTONE)
                         add(MediaStore.Audio.AudioColumns.IS_ALARM)
                         add(MediaStore.Audio.AudioColumns.IS_NOTIFICATION)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            add(MediaStore.Audio.AudioColumns.ALBUM_ARTIST)
+                            add(MediaStore.Audio.AudioColumns.GENRE)
+                            add(MediaStore.Audio.AudioColumns.DISC_NUMBER)
+                            add(MediaStore.Audio.AudioColumns.BITRATE)
+                        }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             add(MediaStore.Audio.AudioColumns.IS_RECORDING)
                         }
@@ -288,9 +311,28 @@ class LibraryRepository(
                     val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
                     val sizeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
                     val modIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+                    val addedIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
+                    val mimeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
                     val durIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DURATION)
                     val wIdx = cursor.getColumnIndex(MediaStore.MediaColumns.WIDTH)
                     val hIdx = cursor.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
+                    val audioTitleIdx = if (kind == MediaKind.AUDIO) cursor.getColumnIndex(MediaStore.Audio.AudioColumns.TITLE) else -1
+                    val artistIdx = if (kind == MediaKind.AUDIO) cursor.getColumnIndex(MediaStore.Audio.AudioColumns.ARTIST) else -1
+                    val albumIdx = if (kind == MediaKind.AUDIO) cursor.getColumnIndex(MediaStore.Audio.AudioColumns.ALBUM) else -1
+                    val yearIdx = if (kind == MediaKind.AUDIO) cursor.getColumnIndex(MediaStore.Audio.AudioColumns.YEAR) else -1
+                    val trackIdx = if (kind == MediaKind.AUDIO) cursor.getColumnIndex(MediaStore.Audio.AudioColumns.TRACK) else -1
+                    val albumArtistIdx = if (kind == MediaKind.AUDIO && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        cursor.getColumnIndex(MediaStore.Audio.AudioColumns.ALBUM_ARTIST)
+                    } else -1
+                    val genreIdx = if (kind == MediaKind.AUDIO && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        cursor.getColumnIndex(MediaStore.Audio.AudioColumns.GENRE)
+                    } else -1
+                    val discIdx = if (kind == MediaKind.AUDIO && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        cursor.getColumnIndex(MediaStore.Audio.AudioColumns.DISC_NUMBER)
+                    } else -1
+                    val bitrateIdx = if (kind == MediaKind.AUDIO && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        cursor.getColumnIndex(MediaStore.Audio.AudioColumns.BITRATE)
+                    } else -1
                     val ringtoneIdx = if (kind == MediaKind.AUDIO) cursor.getColumnIndex(MediaStore.Audio.AudioColumns.IS_RINGTONE) else -1
                     val alarmIdx = if (kind == MediaKind.AUDIO) cursor.getColumnIndex(MediaStore.Audio.AudioColumns.IS_ALARM) else -1
                     val notifIdx = if (kind == MediaKind.AUDIO) cursor.getColumnIndex(MediaStore.Audio.AudioColumns.IS_NOTIFICATION) else -1
@@ -312,14 +354,38 @@ class LibraryRepository(
                         if (idIdx < 0) continue
                         val id = cursor.getLong(idIdx)
                         val itemUri = ContentUris.withAppendedId(contentUri, id)
-                        val rawTitle = if (nameIdx >= 0) cursor.getString(nameIdx) else null
-                        val title = rawTitle?.takeIf { it.isNotBlank() } ?: "Device Media"
+                        val rawDisplayName = if (nameIdx >= 0) cursor.getString(nameIdx) else null
+                        val fileName = rawDisplayName?.takeIf { it.isNotBlank() } ?: "Device Media"
+                        val rawAudioTitle = if (audioTitleIdx >= 0) cursor.getString(audioTitleIdx) else null
+                        val title = if (kind == MediaKind.AUDIO &&
+                            !rawAudioTitle.isNullOrBlank() &&
+                            !rawAudioTitle.equals("<unknown>", ignoreCase = true)
+                        ) {
+                            rawAudioTitle.trim()
+                        } else {
+                            fileName
+                        }
                         val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx).coerceAtLeast(0L) else 0L
                         if (size == 0L) continue
                         val modSec = if (modIdx >= 0) cursor.getLong(modIdx).coerceAtLeast(0L) else 0L
+                        val addedSec = if (addedIdx >= 0) cursor.getLong(addedIdx).coerceAtLeast(0L) else 0L
+                        val mimeType = if (mimeIdx >= 0) cursor.getString(mimeIdx).orEmpty() else ""
                         val dur = if (durIdx >= 0) cursor.getLong(durIdx).coerceAtLeast(0L) else 0L
                         val width = if (wIdx >= 0) cursor.getInt(wIdx).coerceAtLeast(0) else 0
                         val height = if (hIdx >= 0) cursor.getInt(hIdx).coerceAtLeast(0) else 0
+
+                        val rawArtist = if (artistIdx >= 0) cleanTagValue(cursor.getString(artistIdx)) else ""
+                        val rawAlbum = if (albumIdx >= 0) cleanTagValue(cursor.getString(albumIdx)) else ""
+                        val rawAlbumArtist = if (albumArtistIdx >= 0) cleanTagValue(cursor.getString(albumArtistIdx)) else ""
+                        val rawGenre = if (genreIdx >= 0) cleanTagValue(cursor.getString(genreIdx)) else ""
+                        val year = if (yearIdx >= 0) cursor.getInt(yearIdx).coerceAtLeast(0) else 0
+                        val encodedTrack = if (trackIdx >= 0) cursor.getInt(trackIdx).coerceAtLeast(0) else 0
+                        val decodedTrackNum = if (encodedTrack >= 1000) encodedTrack % 1000 else encodedTrack
+                        val encodedDisc = if (encodedTrack >= 1000) (encodedTrack / 1000).coerceAtLeast(1) else 1
+                        val rawDiscStr = if (discIdx >= 0) cursor.getString(discIdx) else null
+                        val discNumber = parseLeadingInt(rawDiscStr).takeIf { it > 0 } ?: encodedDisc
+                        val bitrateBps = if (bitrateIdx >= 0) cursor.getInt(bitrateIdx).coerceAtLeast(0) else 0
+                        val bitrateKbps = if (bitrateBps > 20_000) bitrateBps / 1_000 else bitrateBps
 
                         val relPath = if (relIdx >= 0) cursor.getString(relIdx)?.trim('/') else null
                         val bucketName = if (bucketIdx >= 0) cursor.getString(bucketIdx)?.takeIf { it.isNotBlank() } else null
@@ -339,7 +405,7 @@ class LibraryRepository(
                             val isRecording = recordingIdx >= 0 && cursor.getInt(recordingIdx) != 0
                             if (LibraryLogic.isVoiceNoteOrSystemAudio(
                                     folderPath = normalizedFolder,
-                                    fileName = title,
+                                    fileName = fileName,
                                     durationMs = dur,
                                     isRingtone = isRingtone,
                                     isAlarm = isAlarm,
@@ -353,7 +419,7 @@ class LibraryRepository(
 
                         val folderDisplay = normalizedFolder.substringAfterLast('/').ifBlank { "Internal Storage" }
                         val bucketKey = "$STORAGE_BUCKET_PREFIX$normalizedFolder"
-                        val fingerprint = entryFingerprint(normalizedFolder, title, size)
+                        val fingerprint = entryFingerprint(normalizedFolder, fileName, size)
 
                         if (seenFingerprints.add(fingerprint)) {
                             discoveredByUri[itemUri.toString()] = DiscoveredStorageEntry(
@@ -366,7 +432,17 @@ class LibraryRepository(
                                 sizeBytes = size,
                                 dateModifiedMs = if (modSec > 0L) modSec * 1_000L else 0L,
                                 width = width,
-                                height = height
+                                height = height,
+                                artist = rawArtist,
+                                album = rawAlbum,
+                                albumArtist = rawAlbumArtist,
+                                genre = rawGenre,
+                                year = year,
+                                trackNumber = decodedTrackNum,
+                                discNumber = discNumber,
+                                bitrateKbps = bitrateKbps,
+                                mimeType = mimeType,
+                                dateAddedMs = if (addedSec > 0L) addedSec * 1_000L else if (modSec > 0L) modSec * 1_000L else 0L
                             )
                         }
                     }
@@ -503,15 +579,32 @@ class LibraryRepository(
 
             val prev = existingItemsByUri[uriStr]
             val thumbExists = prev?.thumbnailPath?.let { File(it).exists() } == true
+            val needsAudioTagEnrichment = entry.kind == MediaKind.AUDIO &&
+                prev != null &&
+                !prev.hasUserTagEdits &&
+                prev.artist.isBlank() &&
+                prev.album.isBlank() &&
+                prev.mimeType.isBlank()
             val entity = if (prev != null &&
                 prev.sizeBytes == entry.sizeBytes &&
                 prev.dateModifiedMs == entry.dateModifiedMs &&
+                !needsAudioTagEnrichment &&
                 (entry.kind == MediaKind.AUDIO || thumbExists)
             ) {
                 prev.copy(
                     folderTreeUri = entry.folderBucketKey,
-                    title = entry.title,
-                    mediaKind = entry.kind.name
+                    title = if (prev.hasUserTagEdits) prev.title else entry.title,
+                    mediaKind = entry.kind.name,
+                    artist = if (prev.hasUserTagEdits) prev.artist else entry.artist.ifBlank { prev.artist },
+                    album = if (prev.hasUserTagEdits) prev.album else entry.album.ifBlank { prev.album },
+                    albumArtist = if (prev.hasUserTagEdits) prev.albumArtist else entry.albumArtist.ifBlank { prev.albumArtist },
+                    genre = if (prev.hasUserTagEdits) prev.genre else entry.genre.ifBlank { prev.genre },
+                    year = if (prev.hasUserTagEdits) prev.year else if (entry.year > 0) entry.year else prev.year,
+                    trackNumber = if (entry.trackNumber > 0) entry.trackNumber else prev.trackNumber,
+                    discNumber = if (entry.discNumber > 0) entry.discNumber else prev.discNumber,
+                    bitrateKbps = if (entry.bitrateKbps > 0) entry.bitrateKbps else prev.bitrateKbps,
+                    mimeType = entry.mimeType.ifBlank { prev.mimeType },
+                    dateAddedMs = if (prev.dateAddedMs > 0L) prev.dateAddedMs else entry.dateAddedMs.takeIf { it > 0L } ?: now
                 )
             } else {
                 extractMetadataAndThumbnail(
@@ -523,7 +616,18 @@ class LibraryRepository(
                     dateModifiedMs = entry.dateModifiedMs,
                     knownDurationMs = entry.durationMs,
                     knownWidth = entry.width,
-                    knownHeight = entry.height
+                    knownHeight = entry.height,
+                    knownArtist = entry.artist,
+                    knownAlbum = entry.album,
+                    knownAlbumArtist = entry.albumArtist,
+                    knownGenre = entry.genre,
+                    knownYear = entry.year,
+                    knownTrackNumber = entry.trackNumber,
+                    knownDiscNumber = entry.discNumber,
+                    knownBitrateKbps = entry.bitrateKbps,
+                    knownMimeType = entry.mimeType,
+                    knownDateAddedMs = entry.dateAddedMs.takeIf { it > 0L } ?: now,
+                    existing = prev
                 )
             }
 
@@ -552,15 +656,17 @@ class LibraryRepository(
             .filterNot { it.treeUriString in activeFolderKeys }
             .forEach { staleFolder -> dao.deleteFolder(staleFolder.treeUriString) }
 
-        val existingAddedMap = existingStorageFolders.associate { it.treeUriString to it.addedAtMs }
+        val existingFolderByKey = existingStorageFolders.associateBy { it.treeUriString }
         countByFolder.forEach { (bucketKey, itemCount) ->
+            val existingFolder = existingFolderByKey[bucketKey]
             dao.upsertFolder(
                 LibraryFolderEntity(
                     treeUriString = bucketKey,
                     displayName = displayByFolder[bucketKey] ?: "Internal Storage",
-                    addedAtMs = existingAddedMap[bucketKey] ?: now,
+                    addedAtMs = existingFolder?.addedAtMs ?: now,
                     lastScannedAtMs = now,
-                    itemCount = itemCount
+                    itemCount = itemCount,
+                    isHidden = existingFolder?.isHidden ?: false
                 )
             )
         }
@@ -683,12 +789,22 @@ class LibraryRepository(
 
             val prev = existingMap[uriStr]
             val thumbExists = prev?.thumbnailPath?.let { File(it).exists() } == true
+            val needsAudioTagEnrichment = kind == MediaKind.AUDIO &&
+                prev != null &&
+                !prev.hasUserTagEdits &&
+                prev.artist.isBlank() &&
+                prev.album.isBlank() &&
+                prev.mimeType.isBlank()
             val entity = if (prev != null &&
                 prev.sizeBytes == sizeBytes &&
                 prev.dateModifiedMs == modifiedMs &&
+                !needsAudioTagEnrichment &&
                 (kind == MediaKind.AUDIO || thumbExists)
             ) {
-                prev.copy(title = title, mediaKind = kind.name)
+                prev.copy(
+                    title = if (prev.hasUserTagEdits) prev.title else title,
+                    mediaKind = kind.name
+                )
             } else {
                 extractMetadataAndThumbnail(
                     uri = doc.uri,
@@ -696,7 +812,10 @@ class LibraryRepository(
                     title = title,
                     kind = kind,
                     sizeBytes = sizeBytes,
-                    dateModifiedMs = modifiedMs
+                    dateModifiedMs = modifiedMs,
+                    knownMimeType = doc.type.orEmpty(),
+                    knownDateAddedMs = System.currentTimeMillis(),
+                    existing = prev
                 )
             }
             indexedItems.add(entity)
@@ -721,13 +840,15 @@ class LibraryRepository(
                 dao.deleteMediaByUri(stale.uriString)
             }
 
+        val existingFolder = dao.getAllFolders().firstOrNull { it.treeUriString == treeKey }
         dao.upsertFolder(
             LibraryFolderEntity(
                 treeUriString = treeKey,
                 displayName = displayName,
                 addedAtMs = addedAtMs,
                 lastScannedAtMs = System.currentTimeMillis(),
-                itemCount = indexedItems.size
+                itemCount = indexedItems.size,
+                isHidden = existingFolder?.isHidden ?: false
             )
         )
 
@@ -744,15 +865,37 @@ class LibraryRepository(
         dateModifiedMs: Long,
         knownDurationMs: Long = 0L,
         knownWidth: Int = 0,
-        knownHeight: Int = 0
+        knownHeight: Int = 0,
+        knownArtist: String = "",
+        knownAlbum: String = "",
+        knownAlbumArtist: String = "",
+        knownGenre: String = "",
+        knownYear: Int = 0,
+        knownTrackNumber: Int = 0,
+        knownDiscNumber: Int = 1,
+        knownBitrateKbps: Int = 0,
+        knownMimeType: String = "",
+        knownDateAddedMs: Long = 0L,
+        existing: LibraryMediaEntity? = null
     ): LibraryMediaEntity {
+        var resolvedTitle = title
         var durationMs = knownDurationMs
         var width = knownWidth
         var height = knownHeight
-        var thumbPath: String? = null
+        var artist = knownArtist
+        var album = knownAlbum
+        var albumArtist = knownAlbumArtist
+        var genre = knownGenre
+        var year = knownYear
+        var trackNumber = knownTrackNumber
+        var discNumber = knownDiscNumber.coerceAtLeast(1)
+        var bitrateKbps = knownBitrateKbps
+        var sampleRateHz = existing?.sampleRateHz ?: 0
+        var mimeType = knownMimeType
+        var thumbPath: String? = existing?.thumbnailPath?.takeIf { File(it).exists() }
 
         // Fast path on Android 10+: use OS media thumbnail cache before spinning up MediaMetadataRetriever
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uri.scheme == "content") {
+        if (thumbPath == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uri.scheme == "content") {
             runCatching {
                 val quickThumb = appContext.contentResolver.loadThumbnail(uri, Size(360, 202), null)
                 thumbPath = saveScaledThumbnail(uri.toString(), quickThumb)
@@ -760,8 +903,12 @@ class LibraryRepository(
             }
         }
 
+        val needsAudioMeta = kind == MediaKind.AUDIO && (
+            artist.isBlank() || album.isBlank() || genre.isBlank() || bitrateKbps <= 0 || mimeType.isBlank()
+            )
         val needsRetriever = thumbPath == null ||
             durationMs <= 0L ||
+            needsAudioMeta ||
             (kind == MediaKind.VIDEO && (width <= 0 || height <= 0))
 
         if (needsRetriever) {
@@ -772,6 +919,9 @@ class LibraryRepository(
                     durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                         ?.toLongOrNull()
                         ?.coerceAtLeast(0L) ?: 0L
+                }
+                if (mimeType.isBlank()) {
+                    mimeType = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE).orEmpty()
                 }
 
                 if (kind == MediaKind.VIDEO) {
@@ -800,13 +950,58 @@ class LibraryRepository(
                             rawFrame.recycle()
                         }
                     }
-                } else if (kind == MediaKind.AUDIO && thumbPath == null) {
-                    val artBytes = retriever.embeddedPicture
-                    if (artBytes != null && artBytes.isNotEmpty()) {
-                        val bmp = BitmapFactory.decodeByteArray(artBytes, 0, artBytes.size)
-                        if (bmp != null) {
-                            thumbPath = saveScaledThumbnail(uri.toString(), bmp)
-                            bmp.recycle()
+                } else if (kind == MediaKind.AUDIO) {
+                    val embeddedTitle = cleanTagValue(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE))
+                    if (embeddedTitle.isNotBlank() && resolvedTitle.contains('.')) {
+                        resolvedTitle = embeddedTitle
+                    }
+                    if (artist.isBlank()) {
+                        artist = cleanTagValue(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST))
+                    }
+                    if (album.isBlank()) {
+                        album = cleanTagValue(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM))
+                    }
+                    if (albumArtist.isBlank()) {
+                        albumArtist = cleanTagValue(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST))
+                    }
+                    if (genre.isBlank()) {
+                        genre = cleanTagValue(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE))
+                    }
+                    if (year <= 0) {
+                        year = parseYear(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR))
+                            .takeIf { it > 0 }
+                            ?: parseYear(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE))
+                    }
+                    if (trackNumber <= 0) {
+                        trackNumber = parseLeadingInt(
+                            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
+                        )
+                    }
+                    if (discNumber <= 1) {
+                        val parsedDisc = parseLeadingInt(
+                            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)
+                        )
+                        if (parsedDisc > 0) discNumber = parsedDisc
+                    }
+                    if (bitrateKbps <= 0) {
+                        val bps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                            ?.toIntOrNull()
+                            ?.coerceAtLeast(0) ?: 0
+                        bitrateKbps = if (bps > 20_000) bps / 1_000 else bps
+                    }
+                    if (sampleRateHz <= 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        sampleRateHz = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
+                            ?.toIntOrNull()
+                            ?.coerceAtLeast(0) ?: 0
+                    }
+                    if (thumbPath == null) {
+                        val artBytes = retriever.embeddedPicture
+                        if (artBytes != null && artBytes.isNotEmpty()) {
+                            val bmp = BitmapFactory.decodeByteArray(artBytes, 0, artBytes.size)
+                            if (bmp != null) {
+                                thumbPath = saveScaledThumbnail(uri.toString(), bmp)
+                                bmp.recycle()
+                            }
                         }
                     }
                 }
@@ -817,18 +1012,61 @@ class LibraryRepository(
             }
         }
 
+        val existingItem = existing
+        val preserveUserTags = existingItem?.hasUserTagEdits == true
         return LibraryMediaEntity(
             uriString = uri.toString(),
             folderTreeUri = folderTreeUri,
-            title = title,
+            title = if (preserveUserTags) existingItem.title else resolvedTitle,
             mediaKind = kind.name,
             durationMs = durationMs,
             sizeBytes = sizeBytes,
             dateModifiedMs = dateModifiedMs,
             width = width,
             height = height,
-            thumbnailPath = thumbPath
+            thumbnailPath = if (preserveUserTags && !existingItem.thumbnailPath.isNullOrBlank()) existingItem.thumbnailPath else thumbPath,
+            artist = if (preserveUserTags) existingItem.artist else artist,
+            album = if (preserveUserTags) existingItem.album else album,
+            albumArtist = if (preserveUserTags) existingItem.albumArtist else albumArtist,
+            genre = if (preserveUserTags) existingItem.genre else genre,
+            year = if (preserveUserTags) existingItem.year else year,
+            trackNumber = trackNumber,
+            discNumber = discNumber,
+            bitrateKbps = bitrateKbps,
+            sampleRateHz = sampleRateHz,
+            mimeType = mimeType,
+            playCount = existing?.playCount ?: 0,
+            lastPlayedAtMs = existing?.lastPlayedAtMs ?: 0L,
+            dateAddedMs = existing?.dateAddedMs?.takeIf { it > 0L }
+                ?: knownDateAddedMs.takeIf { it > 0L }
+                ?: dateModifiedMs.takeIf { it > 0L }
+                ?: System.currentTimeMillis(),
+            rating = existing?.rating ?: 0,
+            customTags = existing?.customTags.orEmpty(),
+            isPinned = existing?.isPinned ?: false,
+            isPrivate = existing?.isPrivate ?: false,
+            hasUserTagEdits = preserveUserTags
         )
+    }
+
+    private fun cleanTagValue(raw: String?): String {
+        val cleaned = raw?.trim().orEmpty()
+        if (cleaned.isEmpty() || cleaned.equals("<unknown>", ignoreCase = true) || cleaned.equals("unknown", ignoreCase = true)) {
+            return ""
+        }
+        return cleaned
+    }
+
+    private fun parseLeadingInt(raw: String?): Int {
+        if (raw.isNullOrBlank()) return 0
+        val token = raw.trim().substringBefore('/').substringBefore(' ')
+        return token.toIntOrNull()?.coerceAtLeast(0) ?: 0
+    }
+
+    private fun parseYear(raw: String?): Int {
+        if (raw.isNullOrBlank()) return 0
+        val digits = raw.trim().take(4).toIntOrNull() ?: return 0
+        return if (digits in 1900..2100) digits else 0
     }
 
     private fun saveScaledThumbnail(uriKey: String, source: Bitmap): String? {

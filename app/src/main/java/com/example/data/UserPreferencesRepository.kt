@@ -26,6 +26,43 @@ private val Context.vesperDataStore: DataStore<Preferences> by preferencesDataSt
 
 val SkipLengthPresets: List<Int> = listOf(5, 10, 15, 30)
 
+enum class HomeSectionId(val label: String) {
+    CONTINUE_WATCHING("Continue Watching"),
+    MADE_FOR_YOU("Made For You"),
+    FAVORITE_ARTISTS("Favorite Artists"),
+    LOVED_AND_QUICK_HUB("Loved & Quick Actions"),
+    FOLDERS("Folders"),
+    RECENTLY_ADDED("Recently Added");
+
+    companion object {
+        val DEFAULT_ORDER: List<HomeSectionId> = entries.toList()
+
+        fun decode(raw: String?): List<HomeSectionId> {
+            if (raw.isNullOrBlank()) return DEFAULT_ORDER
+            val parsed = raw.split(',')
+                .mapNotNull { token -> entries.firstOrNull { it.name == token.trim() } }
+                .distinct()
+            val missing = entries.filterNot { it in parsed }
+            return parsed + missing
+        }
+
+        fun encode(order: List<HomeSectionId>): String = order.distinct().joinToString(",") { it.name }
+    }
+}
+
+enum class NowPlayingLayoutStyle(val label: String) {
+    VINYL("Vinyl Deck"),
+    CLASSIC("Artwork"),
+    MINIMAL("Minimal")
+}
+
+enum class VisualizerStyle(val label: String) {
+    BARS("Studio Bars"),
+    WAVE("Waveform"),
+    PULSE("Ambient Pulse"),
+    OFF("Off")
+}
+
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val accentOption: AccentOption = AccentOption.CHAMPAGNE,
@@ -45,7 +82,26 @@ data class UserPreferences(
     val gestureLongPress2xEnabled: Boolean = true,
     val autoRotateVideoEnabled: Boolean = true,
     val homeMediaFilter: LibraryMediaFilter = LibraryMediaFilter.ALL,
-    val hasCompletedOnboarding: Boolean = false
+    val hasCompletedOnboarding: Boolean = false,
+    val lockScreenLyricsEnabled: Boolean = false,
+    val lockScreenOledBlack: Boolean = false,
+    val lockScreenShowControls: Boolean = true,
+    val lyricsFontSizeSp: Float = 23f,
+    val keepScreenAwakeOnLyrics: Boolean = false,
+    val minAudioDurationSec: Int = 0,
+    val minAudioSizeKb: Int = 0,
+    val privateSessionEnabled: Boolean = false,
+    val homeSectionOrder: List<HomeSectionId> = HomeSectionId.DEFAULT_ORDER,
+    val crossfadeSeconds: Int = 0,
+    val gaplessPlaybackEnabled: Boolean = true,
+    val smoothAudioFadesEnabled: Boolean = true,
+    val autoplaySimilarEnabled: Boolean = true,
+    val nowPlayingLayout: NowPlayingLayoutStyle = NowPlayingLayoutStyle.VINYL,
+    val visualizerStyle: VisualizerStyle = VisualizerStyle.BARS,
+    val privateVaultPinHash: String = "",
+    val reducedMotionEnabled: Boolean = false,
+    val reducedTransparencyEnabled: Boolean = false,
+    val crashLoggingConsentEnabled: Boolean = false
 )
 
 data class LastPlaybackSession(
@@ -82,6 +138,25 @@ class UserPreferencesRepository(
         val AUTO_ROTATE_VIDEO = booleanPreferencesKey("auto_rotate_video")
         val HOME_MEDIA_FILTER = stringPreferencesKey("home_media_filter")
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
+        val LOCK_SCREEN_LYRICS_ENABLED = booleanPreferencesKey("lock_screen_lyrics_enabled")
+        val LOCK_SCREEN_OLED_BLACK = booleanPreferencesKey("lock_screen_oled_black")
+        val LOCK_SCREEN_SHOW_CONTROLS = booleanPreferencesKey("lock_screen_show_controls")
+        val LYRICS_FONT_SIZE_SP = floatPreferencesKey("lyrics_font_size_sp")
+        val KEEP_SCREEN_AWAKE_ON_LYRICS = booleanPreferencesKey("keep_screen_awake_on_lyrics")
+        val MIN_AUDIO_DURATION_SEC = intPreferencesKey("min_audio_duration_sec")
+        val MIN_AUDIO_SIZE_KB = intPreferencesKey("min_audio_size_kb")
+        val PRIVATE_SESSION_ENABLED = booleanPreferencesKey("private_session_enabled")
+        val HOME_SECTION_ORDER = stringPreferencesKey("home_section_order")
+        val CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
+        val GAPLESS_PLAYBACK_ENABLED = booleanPreferencesKey("gapless_playback_enabled")
+        val SMOOTH_AUDIO_FADES_ENABLED = booleanPreferencesKey("smooth_audio_fades_enabled")
+        val AUTOPLAY_SIMILAR_ENABLED = booleanPreferencesKey("autoplay_similar_enabled")
+        val NOW_PLAYING_LAYOUT = stringPreferencesKey("now_playing_layout")
+        val VISUALIZER_STYLE = stringPreferencesKey("visualizer_style")
+        val PRIVATE_VAULT_PIN_HASH = stringPreferencesKey("private_vault_pin_hash")
+        val REDUCED_MOTION_ENABLED = booleanPreferencesKey("reduced_motion_enabled")
+        val REDUCED_TRANSPARENCY_ENABLED = booleanPreferencesKey("reduced_transparency_enabled")
+        val CRASH_LOGGING_CONSENT = booleanPreferencesKey("crash_logging_consent")
         val LAST_SESSION_URI = stringPreferencesKey("last_session_uri")
         val LAST_SESSION_TITLE = stringPreferencesKey("last_session_title")
         val LAST_SESSION_KIND = stringPreferencesKey("last_session_kind")
@@ -128,6 +203,29 @@ class UserPreferencesRepository(
             LibraryMediaFilter.entries.firstOrNull { it.name == raw }
         } ?: LibraryMediaFilter.ALL
         val hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false
+        val lockScreenLyricsEnabled = prefs[Keys.LOCK_SCREEN_LYRICS_ENABLED] ?: false
+        val lockScreenOledBlack = prefs[Keys.LOCK_SCREEN_OLED_BLACK] ?: false
+        val lockScreenShowControls = prefs[Keys.LOCK_SCREEN_SHOW_CONTROLS] ?: true
+        val lyricsFontSizeSp = (prefs[Keys.LYRICS_FONT_SIZE_SP] ?: 23f).coerceIn(18f, 30f)
+        val keepScreenAwakeOnLyrics = prefs[Keys.KEEP_SCREEN_AWAKE_ON_LYRICS] ?: false
+        val minAudioDurationSec = (prefs[Keys.MIN_AUDIO_DURATION_SEC] ?: 0).coerceIn(0, 600)
+        val minAudioSizeKb = (prefs[Keys.MIN_AUDIO_SIZE_KB] ?: 0).coerceIn(0, 10_240)
+        val privateSessionEnabled = prefs[Keys.PRIVATE_SESSION_ENABLED] ?: false
+        val homeSectionOrder = HomeSectionId.decode(prefs[Keys.HOME_SECTION_ORDER])
+        val crossfadeSeconds = (prefs[Keys.CROSSFADE_SECONDS] ?: 0).coerceIn(0, 12)
+        val gaplessPlaybackEnabled = prefs[Keys.GAPLESS_PLAYBACK_ENABLED] ?: true
+        val smoothAudioFadesEnabled = prefs[Keys.SMOOTH_AUDIO_FADES_ENABLED] ?: true
+        val autoplaySimilarEnabled = prefs[Keys.AUTOPLAY_SIMILAR_ENABLED] ?: true
+        val nowPlayingLayout = prefs[Keys.NOW_PLAYING_LAYOUT]?.let { raw ->
+            NowPlayingLayoutStyle.entries.firstOrNull { it.name == raw }
+        } ?: NowPlayingLayoutStyle.VINYL
+        val visualizerStyle = prefs[Keys.VISUALIZER_STYLE]?.let { raw ->
+            VisualizerStyle.entries.firstOrNull { it.name == raw }
+        } ?: VisualizerStyle.BARS
+        val privateVaultPinHash = prefs[Keys.PRIVATE_VAULT_PIN_HASH].orEmpty()
+        val reducedMotionEnabled = prefs[Keys.REDUCED_MOTION_ENABLED] ?: false
+        val reducedTransparencyEnabled = prefs[Keys.REDUCED_TRANSPARENCY_ENABLED] ?: false
+        val crashLoggingConsentEnabled = prefs[Keys.CRASH_LOGGING_CONSENT] ?: false
 
         UserPreferences(
             themeMode = theme,
@@ -148,7 +246,26 @@ class UserPreferencesRepository(
             gestureLongPress2xEnabled = gestureLongPress2x,
             autoRotateVideoEnabled = autoRotateVideo,
             homeMediaFilter = homeMediaFilter,
-            hasCompletedOnboarding = hasCompletedOnboarding
+            hasCompletedOnboarding = hasCompletedOnboarding,
+            lockScreenLyricsEnabled = lockScreenLyricsEnabled,
+            lockScreenOledBlack = lockScreenOledBlack,
+            lockScreenShowControls = lockScreenShowControls,
+            lyricsFontSizeSp = lyricsFontSizeSp,
+            keepScreenAwakeOnLyrics = keepScreenAwakeOnLyrics,
+            minAudioDurationSec = minAudioDurationSec,
+            minAudioSizeKb = minAudioSizeKb,
+            privateSessionEnabled = privateSessionEnabled,
+            homeSectionOrder = homeSectionOrder,
+            crossfadeSeconds = crossfadeSeconds,
+            gaplessPlaybackEnabled = gaplessPlaybackEnabled,
+            smoothAudioFadesEnabled = smoothAudioFadesEnabled,
+            autoplaySimilarEnabled = autoplaySimilarEnabled,
+            nowPlayingLayout = nowPlayingLayout,
+            visualizerStyle = visualizerStyle,
+            privateVaultPinHash = privateVaultPinHash,
+            reducedMotionEnabled = reducedMotionEnabled,
+            reducedTransparencyEnabled = reducedTransparencyEnabled,
+            crashLoggingConsentEnabled = crashLoggingConsentEnabled
         )
     }
 
@@ -223,6 +340,86 @@ class UserPreferencesRepository(
 
     suspend fun setHomeMediaFilter(filter: LibraryMediaFilter) {
         dataStore.edit { it[Keys.HOME_MEDIA_FILTER] = filter.name }
+    }
+
+    suspend fun setLockScreenLyricsEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.LOCK_SCREEN_LYRICS_ENABLED] = enabled }
+    }
+
+    suspend fun setLockScreenOledBlack(enabled: Boolean) {
+        dataStore.edit { it[Keys.LOCK_SCREEN_OLED_BLACK] = enabled }
+    }
+
+    suspend fun setLockScreenShowControls(enabled: Boolean) {
+        dataStore.edit { it[Keys.LOCK_SCREEN_SHOW_CONTROLS] = enabled }
+    }
+
+    suspend fun setLyricsFontSizeSp(sizeSp: Float) {
+        dataStore.edit { it[Keys.LYRICS_FONT_SIZE_SP] = sizeSp.coerceIn(18f, 30f) }
+    }
+
+    suspend fun setKeepScreenAwakeOnLyrics(enabled: Boolean) {
+        dataStore.edit { it[Keys.KEEP_SCREEN_AWAKE_ON_LYRICS] = enabled }
+    }
+
+    suspend fun setMinAudioDurationSec(seconds: Int) {
+        dataStore.edit { it[Keys.MIN_AUDIO_DURATION_SEC] = seconds.coerceIn(0, 600) }
+    }
+
+    suspend fun setMinAudioSizeKb(sizeKb: Int) {
+        dataStore.edit { it[Keys.MIN_AUDIO_SIZE_KB] = sizeKb.coerceIn(0, 10_240) }
+    }
+
+    suspend fun setPrivateSessionEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.PRIVATE_SESSION_ENABLED] = enabled }
+    }
+
+    suspend fun setHomeSectionOrder(order: List<HomeSectionId>) {
+        dataStore.edit { it[Keys.HOME_SECTION_ORDER] = HomeSectionId.encode(order) }
+    }
+
+    suspend fun setCrossfadeSeconds(seconds: Int) {
+        dataStore.edit { it[Keys.CROSSFADE_SECONDS] = seconds.coerceIn(0, 12) }
+    }
+
+    suspend fun setGaplessPlaybackEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.GAPLESS_PLAYBACK_ENABLED] = enabled }
+    }
+
+    suspend fun setSmoothAudioFadesEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.SMOOTH_AUDIO_FADES_ENABLED] = enabled }
+    }
+
+    suspend fun setAutoplaySimilarEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.AUTOPLAY_SIMILAR_ENABLED] = enabled }
+    }
+
+    suspend fun setNowPlayingLayout(layout: NowPlayingLayoutStyle) {
+        dataStore.edit { it[Keys.NOW_PLAYING_LAYOUT] = layout.name }
+    }
+
+    suspend fun setVisualizerStyle(style: VisualizerStyle) {
+        dataStore.edit { it[Keys.VISUALIZER_STYLE] = style.name }
+    }
+
+    suspend fun setPrivateVaultPinHash(hash: String) {
+        dataStore.edit { it[Keys.PRIVATE_VAULT_PIN_HASH] = hash }
+    }
+
+    suspend fun setReducedMotionEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.REDUCED_MOTION_ENABLED] = enabled }
+    }
+
+    suspend fun setReducedTransparencyEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.REDUCED_TRANSPARENCY_ENABLED] = enabled }
+    }
+
+    suspend fun setCrashLoggingConsentEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.CRASH_LOGGING_CONSENT] = enabled }
+    }
+
+    suspend fun clearAllPreferences() {
+        dataStore.edit { it.clear() }
     }
 
     val lastSession: Flow<LastPlaybackSession?> = dataStore.data.map { prefs ->

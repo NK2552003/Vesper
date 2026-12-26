@@ -3,24 +3,47 @@ package com.example.playback
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.example.R
+import com.example.ui.screens.LockScreenLyricsActivity
 
 /**
  * Media3 MediaSessionService powering background audio playback, public lock-screen media cards,
- * and system notification shade controls with artwork, scrubber, and clean lifecycle teardown.
+ * optional Lock Screen Lyrics activation, and system notification shade controls.
  */
 @OptIn(UnstableApi::class)
 class VesperPlaybackService : MediaSessionService() {
 
     private var session: MediaSession? = null
+    private var screenOffReceiverRegistered = false
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_SCREEN_OFF) return
+            val bridgeState = VesperLockScreenLyricsBridge.state.value
+            val player = session?.player ?: VesperPlayerHolder.peekPlayer()
+            if (
+                bridgeState.lockScreenLyricsEnabled &&
+                bridgeState.mediaKind == MediaKind.AUDIO &&
+                player != null &&
+                player.mediaItemCount > 0 &&
+                player.isPlaying
+            ) {
+                LockScreenLyricsActivity.launch(context = this@VesperPlaybackService, fromBackground = true)
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -38,6 +61,16 @@ class VesperPlaybackService : MediaSessionService() {
         val mediaSession = VesperPlayerHolder.getOrCreateSession(this)
         session = mediaSession
         addSession(mediaSession)
+
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                screenOffReceiver,
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            screenOffReceiverRegistered = true
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -78,6 +111,10 @@ class VesperPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        if (screenOffReceiverRegistered) {
+            runCatching { unregisterReceiver(screenOffReceiver) }
+            screenOffReceiverRegistered = false
+        }
         session = null
         VesperPlayerHolder.releaseSessionAndPlayerIfDetached()
         super.onDestroy()

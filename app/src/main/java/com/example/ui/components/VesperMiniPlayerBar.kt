@@ -86,7 +86,10 @@ fun VesperMiniPlayerBar(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val context = LocalContext.current
-    val shape = RoundedCornerShape(24.dp)
+    val outerRadius = 20.dp
+    val cornerInset = 8.dp
+    val artworkRadius = outerRadius - cornerInset // Exact concentric 12.dp radius
+    val shape = RoundedCornerShape(outerRadius)
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -152,62 +155,56 @@ fun VesperMiniPlayerBar(
             modifier = Modifier.matchParentSize()
         )
 
-        Column(modifier = Modifier.fillMaxWidth()) {
-            MiniPlayerProgressHairline(
-                progressFlow = effectiveProgressFlow,
-                isLiveStream = playback.isLiveStream
-            )
-
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = 2.dp),
+                    .weight(1f)
+                    .testTag("mini_player_expand_area")
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(bounded = true, color = colors.accent),
+                        role = Role.Button,
+                        onClickLabel = expandDescription,
+                        onClick = onExpand
+                    )
+                    .padding(start = cornerInset, end = 4.dp, top = cornerInset, bottom = cornerInset),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .testTag("mini_player_expand_area")
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = ripple(bounded = true, color = colors.accent),
-                            role = Role.Button,
-                            onClickLabel = expandDescription,
-                            onClick = onExpand
-                        )
-                        .padding(start = spacing.sm, end = spacing.xs, top = spacing.xs, bottom = spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(artworkRadius))
+                        .background(colors.panel),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(spacing.itemRadius))
-                            .background(colors.panel),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val bmp = artworkBitmap
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            MiniVinylDiscThumb(
-                                isPlaying = playback.isPlaying,
-                                accentColor = colors.accent,
-                                modifier = Modifier.size(38.dp)
-                            )
-                        }
+                    val bmp = artworkBitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        MiniVinylDiscThumb(
+                            isPlaying = playback.isPlaying,
+                            accentColor = colors.accent,
+                            modifier = Modifier.size(34.dp)
+                        )
                     }
+                }
 
-                    Spacer(modifier = Modifier.width(spacing.sm))
+                Spacer(modifier = Modifier.width(spacing.sm))
 
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                         Text(
                             text = playback.title.ifBlank { stringResource(R.string.untitled_media) },
                             style = MaterialTheme.typography.titleSmall,
@@ -265,26 +262,32 @@ fun VesperMiniPlayerBar(
                     )
                 }
 
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier.testTag("mini_player_close_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.cd_close_mini_player),
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.testTag("mini_player_close_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.cd_close_mini_player),
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
+
+        MiniPlayerProgressHairline(
+            progressFlow = effectiveProgressFlow,
+            isLiveStream = playback.isLiveStream,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 }
 
 @Composable
 private fun MiniPlayerProgressHairline(
     progressFlow: StateFlow<PlaybackProgress>,
-    isLiveStream: Boolean
+    isLiveStream: Boolean,
+    modifier: Modifier = Modifier
 ) {
     val colors = VesperTheme.colors
     val progressState by progressFlow.collectAsStateWithLifecycle()
@@ -296,11 +299,11 @@ private fun MiniPlayerProgressHairline(
     LinearProgressIndicator(
         progress = { progress },
         color = colors.accent,
-        trackColor = colors.divider.copy(alpha = 0.25f),
+        trackColor = colors.divider.copy(alpha = 0.22f),
         drawStopIndicator = {},
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .height(2.5.dp)
+            .height(2.dp)
     )
 }
 

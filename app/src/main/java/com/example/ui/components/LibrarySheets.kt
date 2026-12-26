@@ -100,7 +100,8 @@ fun LibrarySortSheet(
                 LibrarySortOrder.NAME_DESC to stringResource(R.string.sort_name_desc),
                 LibrarySortOrder.DATE_NEWEST to stringResource(R.string.sort_date_newest),
                 LibrarySortOrder.DURATION_DESC to stringResource(R.string.sort_duration_desc),
-                LibrarySortOrder.SIZE_DESC to stringResource(R.string.sort_size_desc)
+                LibrarySortOrder.SIZE_DESC to stringResource(R.string.sort_size_desc),
+                LibrarySortOrder.PLAY_COUNT_DESC to stringResource(R.string.sort_play_count_desc)
             )
 
             options.forEach { (order, label) ->
@@ -553,7 +554,7 @@ private fun DetailRow(
 }
 
 @Composable
-private fun SheetDragHandle() {
+fun SheetDragHandle() {
     val colors = VesperTheme.colors
     Box(
         modifier = Modifier

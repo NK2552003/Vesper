@@ -2,6 +2,8 @@ package com.example.playback
 
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 
 enum class EqualizerPreset(
@@ -16,18 +18,32 @@ enum class EqualizerPreset(
     CUSTOM(listOf(0f, 0f, 0f, 0f, 0f))
 }
 
+enum class ReverbPreset(
+    val nativePreset: Short,
+    val label: String
+) {
+    NONE(PresetReverb.PRESET_NONE, "Off"),
+    SMALL_ROOM(PresetReverb.PRESET_SMALLROOM, "Studio"),
+    MEDIUM_HALL(PresetReverb.PRESET_MEDIUMHALL, "Hall"),
+    LARGE_HALL(PresetReverb.PRESET_LARGEHALL, "Arena"),
+    PLATE(PresetReverb.PRESET_PLATE, "Plate")
+}
+
 data class EqualizerState(
     val enabled: Boolean = false,
     val preset: EqualizerPreset = EqualizerPreset.FLAT,
     val bandLevelsDb: List<Float> = EqualizerPreset.FLAT.bandLevelsDb,
     val bassBoostStrength: Int = 0,
-    val virtualizerStrength: Int = 0
+    val virtualizerStrength: Int = 0,
+    val reverbPreset: ReverbPreset = ReverbPreset.NONE,
+    val loudnessNormalizationEnabled: Boolean = false
 ) {
     companion object {
         val BAND_LABELS: List<String> = listOf("60Hz", "230Hz", "910Hz", "3.6kHz", "14kHz")
         const val MIN_DB: Float = -12f
         const val MAX_DB: Float = 12f
         const val MAX_EFFECT_STRENGTH: Int = 1000
+        const val NORMALIZATION_TARGET_GAIN_MB: Int = 350
     }
 }
 
@@ -41,8 +57,9 @@ enum class SleepTimerOption(val durationMinutes: Int?) {
 }
 
 /**
- * Hardware-accelerated 5-band Android Equalizer + BassBoost + 3D Surround Virtualizer controller
- * attached directly to ExoPlayer's audio session ID, with graceful fallback on headless runtimes.
+ * Hardware-accelerated 5-band Android Equalizer + BassBoost + 3D Surround Virtualizer +
+ * PresetReverb + LoudnessEnhancer controller attached directly to ExoPlayer's audio session ID,
+ * with graceful fallback on headless runtimes.
  */
 @Suppress("DEPRECATION")
 class VesperAudioEqualizer {
@@ -50,6 +67,8 @@ class VesperAudioEqualizer {
     private var nativeEqualizer: Equalizer? = null
     private var nativeBassBoost: BassBoost? = null
     private var nativeVirtualizer: Virtualizer? = null
+    private var nativeReverb: PresetReverb? = null
+    private var nativeLoudnessEnhancer: LoudnessEnhancer? = null
     private var attachedSessionId: Int = 0
     private var latestState: EqualizerState = EqualizerState()
 
@@ -64,6 +83,8 @@ class VesperAudioEqualizer {
         nativeEqualizer = runCatching { Equalizer(0, audioSessionId) }.getOrNull()
         nativeBassBoost = runCatching { BassBoost(0, audioSessionId) }.getOrNull()
         nativeVirtualizer = runCatching { Virtualizer(0, audioSessionId) }.getOrNull()
+        nativeReverb = runCatching { PresetReverb(0, audioSessionId) }.getOrNull()
+        nativeLoudnessEnhancer = runCatching { LoudnessEnhancer(audioSessionId) }.getOrNull()
         applyToNative(latestState)
     }
 
@@ -116,6 +137,23 @@ class VesperAudioEqualizer {
                 }
             }
         }
+
+        nativeReverb?.let { reverb ->
+            runCatching {
+                val shouldEnable = state.reverbPreset != ReverbPreset.NONE
+                reverb.preset = state.reverbPreset.nativePreset
+                reverb.enabled = shouldEnable
+            }
+        }
+
+        nativeLoudnessEnhancer?.let { enhancer ->
+            runCatching {
+                enhancer.setTargetGain(
+                    if (state.loudnessNormalizationEnabled) EqualizerState.NORMALIZATION_TARGET_GAIN_MB else 0
+                )
+                enhancer.enabled = state.loudnessNormalizationEnabled
+            }
+        }
     }
 
     fun release() {
@@ -131,9 +169,19 @@ class VesperAudioEqualizer {
             nativeVirtualizer?.enabled = false
             nativeVirtualizer?.release()
         }
+        runCatching {
+            nativeReverb?.enabled = false
+            nativeReverb?.release()
+        }
+        runCatching {
+            nativeLoudnessEnhancer?.enabled = false
+            nativeLoudnessEnhancer?.release()
+        }
         nativeEqualizer = null
         nativeBassBoost = null
         nativeVirtualizer = null
+        nativeReverb = null
+        nativeLoudnessEnhancer = null
         attachedSessionId = 0
     }
 }

@@ -31,9 +31,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,8 +65,9 @@ import com.example.ui.theme.VesperTheme
 
 enum class VesperDockTab {
     HOME,
-    NETWORK,
-    SETTINGS
+    BROWSE,
+    LIBRARY,
+    SEARCH
 }
 
 /**
@@ -125,18 +128,25 @@ fun VesperGlassDock(
                     testTag = "dock_tab_home"
                 )
                 GlassDockItem(
-                    icon = Icons.Rounded.Podcasts,
-                    contentDescription = stringResource(R.string.dock_network),
-                    selected = activeTab == VesperDockTab.NETWORK,
-                    onClick = { onSelectTab(VesperDockTab.NETWORK) },
-                    testTag = "dock_tab_network"
+                    icon = Icons.Rounded.Explore,
+                    contentDescription = stringResource(R.string.dock_browse),
+                    selected = activeTab == VesperDockTab.BROWSE,
+                    onClick = { onSelectTab(VesperDockTab.BROWSE) },
+                    testTag = "dock_tab_browse"
                 )
                 GlassDockItem(
-                    icon = Icons.Rounded.Settings,
-                    contentDescription = stringResource(R.string.dock_settings),
-                    selected = activeTab == VesperDockTab.SETTINGS,
-                    onClick = { onSelectTab(VesperDockTab.SETTINGS) },
-                    testTag = "dock_tab_settings"
+                    icon = Icons.Rounded.LibraryMusic,
+                    contentDescription = stringResource(R.string.dock_library),
+                    selected = activeTab == VesperDockTab.LIBRARY,
+                    onClick = { onSelectTab(VesperDockTab.LIBRARY) },
+                    testTag = "dock_tab_library"
+                )
+                GlassDockItem(
+                    icon = Icons.Rounded.Search,
+                    contentDescription = stringResource(R.string.dock_search),
+                    selected = activeTab == VesperDockTab.SEARCH,
+                    onClick = { onSelectTab(VesperDockTab.SEARCH) },
+                    testTag = "dock_tab_search"
                 )
             }
         }
@@ -167,7 +177,8 @@ fun VesperGlassSidebar(
     expanded: Boolean,
     onSelectTab: (VesperDockTab) -> Unit,
     onActionOrbClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
@@ -217,24 +228,44 @@ fun VesperGlassSidebar(
                 testTag = "dock_tab_home"
             )
             SidebarNavItem(
-                icon = Icons.Rounded.Podcasts,
-                label = stringResource(R.string.dock_network),
+                icon = Icons.Rounded.Explore,
+                label = stringResource(R.string.dock_browse),
                 expanded = expanded,
-                selected = activeTab == VesperDockTab.NETWORK,
-                onClick = { onSelectTab(VesperDockTab.NETWORK) },
-                testTag = "dock_tab_network"
+                selected = activeTab == VesperDockTab.BROWSE,
+                onClick = { onSelectTab(VesperDockTab.BROWSE) },
+                testTag = "dock_tab_browse"
             )
             SidebarNavItem(
-                icon = Icons.Rounded.Settings,
-                label = stringResource(R.string.dock_settings),
+                icon = Icons.Rounded.LibraryMusic,
+                label = stringResource(R.string.dock_library),
                 expanded = expanded,
-                selected = activeTab == VesperDockTab.SETTINGS,
-                onClick = { onSelectTab(VesperDockTab.SETTINGS) },
-                testTag = "dock_tab_settings"
+                selected = activeTab == VesperDockTab.LIBRARY,
+                onClick = { onSelectTab(VesperDockTab.LIBRARY) },
+                testTag = "dock_tab_library"
+            )
+            SidebarNavItem(
+                icon = Icons.Rounded.Search,
+                label = stringResource(R.string.dock_search),
+                expanded = expanded,
+                selected = activeTab == VesperDockTab.SEARCH,
+                onClick = { onSelectTab(VesperDockTab.SEARCH) },
+                testTag = "dock_tab_search"
             )
         }
 
         Spacer(modifier = Modifier.weight(1f))
+
+        if (onOpenSettings != null) {
+            SidebarNavItem(
+                icon = Icons.Rounded.Settings,
+                label = stringResource(R.string.dock_settings),
+                expanded = expanded,
+                selected = false,
+                onClick = onOpenSettings,
+                testTag = "sidebar_settings_button"
+            )
+            Spacer(modifier = Modifier.height(spacing.sm))
+        }
 
         val showSidebarOrb = activeTab == VesperDockTab.HOME
         if (showSidebarOrb) {
@@ -256,8 +287,9 @@ fun VesperGlassSidebar(
 private fun contextualOrbVisual(activeTab: VesperDockTab): Pair<ImageVector, String> {
     return when (activeTab) {
         VesperDockTab.HOME -> Icons.Rounded.FolderOpen to stringResource(R.string.cd_open_file)
-        VesperDockTab.NETWORK -> Icons.Rounded.FolderOpen to stringResource(R.string.cd_open_file)
-        VesperDockTab.SETTINGS -> Icons.Rounded.FolderOpen to stringResource(R.string.cd_open_file)
+        VesperDockTab.BROWSE -> Icons.Rounded.FolderOpen to stringResource(R.string.cd_open_file)
+        VesperDockTab.LIBRARY -> Icons.Rounded.FolderOpen to stringResource(R.string.cd_open_file)
+        VesperDockTab.SEARCH -> Icons.Rounded.FolderOpen to stringResource(R.string.cd_open_file)
     }
 }
 
@@ -358,7 +390,7 @@ private fun GlassDockItem(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .scale(scale)
-            .width(54.dp)
+            .width(52.dp)
             .height(48.dp)
             .clip(CircleShape)
             .background(pillColor)

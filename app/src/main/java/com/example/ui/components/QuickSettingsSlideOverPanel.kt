@@ -76,6 +76,7 @@ import com.example.playback.EqualizerPreset
 import com.example.playback.EqualizerState
 import com.example.playback.MediaKind
 import com.example.playback.PlaybackSnapshot
+import com.example.playback.ReverbPreset
 import com.example.playback.SleepTimerOption
 import com.example.playback.formatTimecode
 import com.example.ui.theme.VesperMotion
@@ -110,6 +111,8 @@ fun QuickSettingsSlideOverPanel(
     modifier: Modifier = Modifier,
     onBassBoostChange: (Int) -> Unit = {},
     onVirtualizerChange: (Int) -> Unit = {},
+    onSelectReverbPreset: (ReverbPreset) -> Unit = {},
+    onLoudnessNormalizationChange: (Boolean) -> Unit = {},
     onToggleVideoMirror: (() -> Unit)? = null,
     onCaptureScreenshot: (() -> Unit)? = null,
     onPlayAsAudio: (() -> Unit)? = null,
@@ -554,6 +557,63 @@ fun QuickSettingsSlideOverPanel(
                                         )
                                     }
                                 }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Reverb Preset Selector (always accessible even when 5-band EQ is off)
+                            Text(
+                                text = stringResource(R.string.qs_reverb_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textSecondary
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .testTag("qs_reverb_row"),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ReverbPreset.entries.forEach { reverb ->
+                                    QuickChoicePill(
+                                        label = reverb.label,
+                                        selected = playback.equalizer.reverbPreset == reverb,
+                                        onClick = { onSelectReverbPreset(reverb) },
+                                        testTag = "qs_reverb_${reverb.name.lowercase()}"
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            // Volume Normalization (LoudnessEnhancer)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.qs_loudness_norm_title),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textPrimary
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.qs_loudness_norm_subtitle),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.textMuted
+                                    )
+                                }
+                                Switch(
+                                    checked = playback.equalizer.loudnessNormalizationEnabled,
+                                    onCheckedChange = onLoudnessNormalizationChange,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = colors.onAccent,
+                                        checkedTrackColor = colors.accent
+                                    ),
+                                    modifier = Modifier.testTag("qs_loudness_norm_switch")
+                                )
                             }
                         }
 

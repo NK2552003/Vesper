@@ -20,16 +20,39 @@ import com.example.data.LibraryScanProgress
 import com.example.data.LibrarySortOrder
 import com.example.data.LibraryTab
 import com.example.data.LibraryViewMode
+import com.example.data.Album
+import com.example.data.Artist
+import com.example.data.AudiobookBookmarkEntity
+import com.example.data.Genre
+import com.example.data.HomeSectionId
+import com.example.data.LocalMusicRepository
 import com.example.data.MediaHistoryRepository
+import com.example.data.MoreContentRepository
+import com.example.data.MusicRepository
+import com.example.data.MusicStatsSummary
+import com.example.data.Playlist
+import com.example.data.PodcastEpisodeEntity
+import com.example.data.PodcastShowEntity
+import com.example.data.RadioStationEntity
 import com.example.data.RecentMediaEntity
+import com.example.data.RecentSearchEntity
+import com.example.data.NowPlayingLayoutStyle
+import com.example.data.SmartPlaylistEngine
+import com.example.data.SmartPlaylistRule
 import com.example.data.StreamHistoryRepository
 import com.example.data.StreamUrlEntity
+import com.example.data.FollowedArtistEntity
+import com.example.data.Track
+import com.example.data.TrackDuplicateGroup
+import com.example.data.TrackLyricsCacheEntity
 import com.example.data.UserPreferences
 import com.example.data.UserPreferencesRepository
 import com.example.data.VesperDatabase
+import com.example.data.VisualizerStyle
 import com.example.playback.AspectRatioMode
 import com.example.playback.EqualizerPreset
 import com.example.playback.GestureHudState
+import com.example.playback.LockScreenLyricsState
 import com.example.playback.MediaKind
 import com.example.playback.MediaPlaybackEngine
 import com.example.playback.MediaTrackOption
@@ -37,9 +60,11 @@ import com.example.playback.PlaybackProgress
 import com.example.playback.PlaybackSnapshot
 import com.example.playback.PlaybackStatus
 import com.example.playback.PlaylistItem
+import com.example.playback.ReverbPreset
 import com.example.playback.SkipDirection
 import com.example.playback.SkipFeedback
 import com.example.playback.SleepTimerOption
+import com.example.playback.VesperLockScreenLyricsBridge
 import com.example.playback.VesperPlayerHolder
 import com.example.ui.components.VesperDockTab
 import com.example.widget.VesperMediaWidgetProvider
@@ -48,6 +73,7 @@ import com.example.ui.theme.SubtitleColorOption
 import com.example.ui.theme.SubtitleStylePreset
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.VesperMotion
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,9 +81,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 enum class ActivePlayerSheet {
@@ -140,11 +168,21 @@ class PlayerViewModel(
     )
     private val favoriteRepository = FavoriteMediaRepository(database.favoriteMediaDao())
     private val preferencesRepository = UserPreferencesRepository(application.applicationContext)
+    val musicRepository: MusicRepository = LocalMusicRepository(
+        libraryDao = database.libraryDao(),
+        favoriteDao = database.favoriteMediaDao(),
+        musicDao = database.musicDao(),
+        preferencesFlow = preferencesRepository.preferences
+    )
+    val moreContentRepository: MoreContentRepository = MoreContentRepository(
+        appContext = application.applicationContext,
+        dao = database.moreContentDao()
+    )
 
     private val latestPrefs = MutableStateFlow(UserPreferences())
     private val initialRestoreComplete = MutableStateFlow(false)
 
-    private val engine = MediaPlaybackEngine(
+    private val engine: MediaPlaybackEngine = MediaPlaybackEngine(
         appContext = application.applicationContext,
         scope = viewModelScope,
         getSavedResumePositionMs = { uri -> historyRepository.getSavedPositionMs(uri) },
@@ -154,7 +192,10 @@ class PlayerViewModel(
         onSaveProgress = { uri, title, kind, positionMs, durationMs ->
             snapshotPlaybackToSavedState(uri, isNetworkStream = false, positionMs = positionMs)
             viewModelScope.launch {
-                historyRepository.saveProgress(uri, title, kind.name, positionMs, durationMs)
+                if (!latestPrefs.value.privateSessionEnabled) {
+                    historyRepository.saveProgress(uri, title, kind.name, positionMs, durationMs)
+                    moreContentRepository.updateEpisodeProgressBySource(uri.toString(), positionMs, durationMs)
+                }
                 preferencesRepository.saveLastSession(
                     LastPlaybackSession(
                         uriString = uri.toString(),
@@ -170,7 +211,20 @@ class PlayerViewModel(
         onMediaOpened = { uri, title, kind, positionMs, durationMs ->
             snapshotPlaybackToSavedState(uri, isNetworkStream = false, positionMs = positionMs)
             viewModelScope.launch {
-                historyRepository.recordOpened(uri, title, kind.name, positionMs, durationMs)
+                if (!latestPrefs.value.privateSessionEnabled) {
+                    historyRepository.recordOpened(uri, title, kind.name, positionMs, durationMs)
+                    if (kind == MediaKind.AUDIO) {
+                        val indexed = uiState.value.library.mediaItems.firstOrNull { it.uriString == uri.toString() }
+                        musicRepository.recordTrackPlay(
+                            trackUri = uri.toString(),
+                            title = indexed?.title?.takeIf { it.isNotBlank() } ?: title,
+                            artistName = indexed?.artist.orEmpty(),
+                            albumName = indexed?.album.orEmpty(),
+                            genreName = indexed?.genre.orEmpty(),
+                            durationPlayedMs = durationMs.coerceAtLeast(indexed?.durationMs ?: 0L)
+                        )
+                    }
+                }
                 preferencesRepository.saveLastSession(
                     LastPlaybackSession(
                         uriString = uri.toString(),
@@ -192,6 +246,23 @@ class PlayerViewModel(
         onMediaMissing = { uri ->
             viewModelScope.launch {
                 historyRepository.markMissing(uri, isMissing = true)
+            }
+        },
+        onRequestAutoplayNext = { currentUri ->
+            val tracks = musicTracks.value
+            val currentTrack = tracks.firstOrNull { it.uriString == currentUri.toString() }
+            val candidates = if (currentTrack != null) {
+                SmartPlaylistEngine.buildSimilarTracks(currentTrack, tracks, limit = 12)
+            } else {
+                tracks.filterNot { it.uriString == currentUri.toString() }.shuffled().take(12)
+            }
+            candidates.map { t ->
+                PlaylistItem(
+                    uri = Uri.parse(t.uriString),
+                    title = t.title,
+                    mediaKind = MediaKind.AUDIO,
+                    isNetworkStream = false
+                )
             }
         }
     )
@@ -271,10 +342,201 @@ class PlayerViewModel(
         initialValue = PlayerUiState()
     )
 
+    // --- Unified Music Domain StateFlows (Phase 1 Data Layer) ---
+
+    val musicTracks: StateFlow<List<Track>> = musicRepository.tracks.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
+
+    val musicArtists: StateFlow<List<Artist>> = musicRepository.artists.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
+
+    val musicAlbums: StateFlow<List<Album>> = musicRepository.albums.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
+
+    val musicGenres: StateFlow<List<Genre>> = musicRepository.genres.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
+
+    val musicPlaylists: StateFlow<List<Playlist>> = musicRepository.playlists.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
+
+    val musicStats: StateFlow<MusicStatsSummary> = musicRepository.stats.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = MusicStatsSummary(
+            todayListenedMs = 0L,
+            weekListenedMs = 0L,
+            monthListenedMs = 0L,
+            totalListenedMs = 0L,
+            totalPlays = 0,
+            currentStreakDays = 0,
+            longestStreakDays = 0,
+            topTracks = emptyList(),
+            topArtists = emptyList(),
+            topAlbums = emptyList(),
+            topGenres = emptyList()
+        )
+    )
+
+    val recentSearches: StateFlow<List<RecentSearchEntity>> = musicRepository.recentSearches.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
+
+    val hiddenFolderKeys: StateFlow<Set<String>> = musicRepository.hiddenFolderKeys.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptySet()
+    )
+
+    val privateMusicTracks: StateFlow<List<Track>> = musicRepository.privateTracks.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
+
+    val duplicateGroups: StateFlow<List<TrackDuplicateGroup>> = musicTracks
+        .map { SmartPlaylistEngine.findDuplicates(it) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    private val _isPrivateVaultUnlocked = MutableStateFlow(false)
+    val isPrivateVaultUnlocked: StateFlow<Boolean> = _isPrivateVaultUnlocked
+
+    private val wifiTransferServer = com.example.data.WifiTransferServer(
+        context = getApplication<Application>(),
+        tracksProvider = { musicTracks.value },
+        onFileReceived = { file ->
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    val uri = Uri.fromFile(file)
+                    val retriever = android.media.MediaMetadataRetriever()
+                    val title: String
+                    val artist: String
+                    val album: String
+                    val genre: String
+                    val year: Int
+                    val durationMs: Long
+                    try {
+                        retriever.setDataSource(file.absolutePath)
+                        title = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE)
+                            ?.trim().takeIf { !it.isNullOrBlank() } ?: file.nameWithoutExtension
+                        artist = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST)?.trim().orEmpty()
+                        album = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim().orEmpty()
+                        genre = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_GENRE)?.trim().orEmpty()
+                        year = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_YEAR)?.take(4)?.toIntOrNull() ?: 0
+                        durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    } finally {
+                        runCatching { retriever.release() }
+                    }
+                    val entity = LibraryMediaEntity(
+                        uriString = uri.toString(),
+                        folderTreeUri = "vesper_wifi_transfers",
+                        title = title,
+                        mediaKind = MediaKind.AUDIO.name,
+                        durationMs = durationMs,
+                        sizeBytes = file.length(),
+                        dateModifiedMs = file.lastModified(),
+                        width = 0,
+                        height = 0,
+                        thumbnailPath = null,
+                        artist = artist,
+                        album = album,
+                        albumArtist = artist,
+                        genre = genre,
+                        year = year,
+                        trackNumber = 0,
+                        discNumber = 1,
+                        bitrateKbps = 0,
+                        sampleRateHz = 0,
+                        mimeType = "audio/*",
+                        dateAddedMs = System.currentTimeMillis()
+                    )
+                    database.libraryDao().upsertMediaItems(listOf(entity))
+                }
+            }
+        }
+    )
+    val wifiTransferState: StateFlow<com.example.data.WifiTransferState> = wifiTransferServer.state
+
+    private val _musicDetailStack = MutableStateFlow<List<MusicDetailDestination>>(emptyList())
+    val musicDetailStack: StateFlow<List<MusicDetailDestination>> = _musicDetailStack
+
+    private val _undoBanner = MutableStateFlow<UndoBannerState?>(null)
+    val undoBanner: StateFlow<UndoBannerState?> = _undoBanner
+    private var undoBannerJob: Job? = null
+
+    init {
+        com.example.data.VesperCrashLogger.install(getApplication<Application>()) {
+            uiState.value.preferences.crashLoggingConsentEnabled
+        }
+    }
+
+    // --- Phase 3 More Content StateFlows (Podcasts, Internet Radio, Audiobooks, Lyrics Search Cache) ---
+    val podcastShows: StateFlow<List<PodcastShowEntity>> = moreContentRepository.podcastShows.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
+
+    val podcastEpisodes: StateFlow<List<PodcastEpisodeEntity>> = moreContentRepository.allEpisodes.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
+
+    val podcastDownloadProgress: StateFlow<Map<String, Float>> = moreContentRepository.downloadProgressByGuid
+
+    val radioStations: StateFlow<List<RadioStationEntity>> = moreContentRepository.radioStations.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
+
+    val audiobookBookmarks: StateFlow<List<AudiobookBookmarkEntity>> = moreContentRepository.allBookmarks.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
+
+    val lyricsCache: StateFlow<List<TrackLyricsCacheEntity>> = moreContentRepository.lyricsCache.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
+
+    private val _isPodcastLoading = MutableStateFlow(false)
+    val isPodcastLoading: StateFlow<Boolean> = _isPodcastLoading
+
+    private val _moreContentStatus = MutableStateFlow<String?>(null)
+    val moreContentStatus: StateFlow<String?> = _moreContentStatus
+
     init {
         viewModelScope.launch {
             preferencesRepository.preferences.collect { prefs ->
                 latestPrefs.value = prefs
+                engine.setCrossfadeSeconds(prefs.crossfadeSeconds)
+                engine.setGaplessEnabled(prefs.gaplessPlaybackEnabled)
+                engine.setSmoothAudioFadesEnabled(prefs.smoothAudioFadesEnabled)
+                engine.setAutoplayEnabled(prefs.autoplaySimilarEnabled)
             }
         }
 
@@ -372,7 +634,7 @@ class PlayerViewModel(
                         context = getApplication(),
                         mediaUri = snap.mediaUri,
                         title = snap.title,
-                        subtitle = snap.artist?.takeIf { it.isNotBlank() }
+                        subtitle = snap.artist.takeIf { it.isNotBlank() }
                             ?: if (snap.isPlaying) "Playing" else "Paused",
                         mediaKind = snap.mediaKind,
                         isPlaying = snap.isPlaying,
@@ -382,6 +644,51 @@ class PlayerViewModel(
                     )
                 }
             }
+        }
+
+        // Keep Lock Screen Lyrics bridge synced with live playback, lyrics, artwork cache, and preferences
+        viewModelScope.launch {
+            combine(
+                engine.state,
+                preferencesRepository.preferences,
+                libraryRepository.allMedia
+            ) { snap, prefs, mediaItems ->
+                val thumbPath = snap.mediaUri?.toString()?.let { uriStr ->
+                    mediaItems.firstOrNull { it.uriString == uriStr }?.thumbnailPath
+                }
+                LockScreenLyricsState(
+                    hasMedia = snap.hasMedia,
+                    title = snap.title,
+                    artist = snap.artist,
+                    album = snap.album,
+                    mediaUri = snap.mediaUri,
+                    cachedThumbnailPath = thumbPath,
+                    mediaKind = snap.mediaKind,
+                    lyrics = snap.lyrics,
+                    isPlaying = snap.isPlaying,
+                    durationMs = snap.durationMs,
+                    canSkipPrevious = snap.canSkipPrevious,
+                    canSkipNext = snap.canSkipNext,
+                    lockScreenLyricsEnabled = prefs.lockScreenLyricsEnabled,
+                    lockScreenOledBlack = prefs.lockScreenOledBlack,
+                    lockScreenShowControls = prefs.lockScreenShowControls,
+                    lyricsFontSizeSp = prefs.lyricsFontSizeSp,
+                    themeMode = prefs.themeMode,
+                    accentOption = prefs.accentOption
+                )
+            }.collect { bridgeState ->
+                VesperLockScreenLyricsBridge.publish(bridgeState)
+                val uriStr = bridgeState.mediaUri?.toString()
+                val loadedLyrics = bridgeState.lyrics
+                if (!uriStr.isNullOrBlank() && loadedLyrics != null && loadedLyrics.lines.isNotEmpty()) {
+                    val plain = loadedLyrics.lines.joinToString("\n") { it.text }
+                    moreContentRepository.cacheTrackLyrics(uriStr, plain)
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            moreContentRepository.ensureDefaultRadioStations()
         }
 
         viewModelScope.launch {
@@ -433,21 +740,68 @@ class PlayerViewModel(
     // --- Navigation, Dock & Media Library ---
 
     fun selectDockTab(tab: VesperDockTab) {
+        _musicDetailStack.value = emptyList()
         overlayState.update {
             it.copy(
                 activeDockTab = tab,
-                isSettingsVisible = tab == VesperDockTab.SETTINGS,
+                isSettingsVisible = false,
                 isAboutVisible = false
             )
         }
     }
 
     fun openSettings() {
-        selectDockTab(VesperDockTab.SETTINGS)
+        overlayState.update {
+            it.copy(
+                isSettingsVisible = true,
+                isAboutVisible = false
+            )
+        }
     }
 
     fun closeSettings() {
-        selectDockTab(VesperDockTab.HOME)
+        overlayState.update { it.copy(isSettingsVisible = false) }
+    }
+
+    fun openMusicDetail(destination: MusicDetailDestination) {
+        overlayState.update { it.copy(isSettingsVisible = false, isAboutVisible = false) }
+        _musicDetailStack.update { current ->
+            if (current.lastOrNull() == destination) current else current + destination
+        }
+    }
+
+    fun popMusicDetail(): Boolean {
+        val current = _musicDetailStack.value
+        if (current.isEmpty()) return false
+        _musicDetailStack.value = current.dropLast(1)
+        return true
+    }
+
+    fun clearMusicDetails() {
+        _musicDetailStack.value = emptyList()
+    }
+
+    fun dismissUndoBanner() {
+        undoBannerJob?.cancel()
+        _undoBanner.value = null
+    }
+
+    fun triggerUndo() {
+        val banner = _undoBanner.value ?: return
+        dismissUndoBanner()
+        banner.onUndo()
+    }
+
+    private fun showUndoBanner(message: String, onUndo: () -> Unit) {
+        undoBannerJob?.cancel()
+        val banner = UndoBannerState(message = message, onUndo = onUndo)
+        _undoBanner.value = banner
+        undoBannerJob = viewModelScope.launch {
+            delay(4_500L)
+            if (_undoBanner.value?.id == banner.id) {
+                _undoBanner.value = null
+            }
+        }
     }
 
     fun openAbout() {
@@ -671,6 +1025,654 @@ class PlayerViewModel(
 
     fun setAutoRotateVideoEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setAutoRotateVideoEnabled(enabled) }
+    }
+
+    fun setLockScreenLyricsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setLockScreenLyricsEnabled(enabled) }
+    }
+
+    fun setLockScreenOledBlack(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setLockScreenOledBlack(enabled) }
+    }
+
+    fun setLockScreenShowControls(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setLockScreenShowControls(enabled) }
+    }
+
+    fun setLyricsFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch { preferencesRepository.setLyricsFontSizeSp(sizeSp) }
+    }
+
+    fun setKeepScreenAwakeOnLyrics(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setKeepScreenAwakeOnLyrics(enabled) }
+    }
+
+    fun setMinAudioDurationSec(seconds: Int) {
+        viewModelScope.launch { preferencesRepository.setMinAudioDurationSec(seconds) }
+    }
+
+    fun setMinAudioSizeKb(sizeKb: Int) {
+        viewModelScope.launch { preferencesRepository.setMinAudioSizeKb(sizeKb) }
+    }
+
+    fun setPrivateSessionEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setPrivateSessionEnabled(enabled) }
+    }
+
+    fun setHomeSectionOrder(order: List<HomeSectionId>) {
+        viewModelScope.launch { preferencesRepository.setHomeSectionOrder(order) }
+    }
+
+    fun setCrossfadeSeconds(seconds: Int) {
+        engine.setCrossfadeSeconds(seconds)
+        viewModelScope.launch { preferencesRepository.setCrossfadeSeconds(seconds) }
+    }
+
+    fun setGaplessPlaybackEnabled(enabled: Boolean) {
+        engine.setGaplessEnabled(enabled)
+        viewModelScope.launch { preferencesRepository.setGaplessPlaybackEnabled(enabled) }
+    }
+
+    fun setSmoothAudioFadesEnabled(enabled: Boolean) {
+        engine.setSmoothAudioFadesEnabled(enabled)
+        viewModelScope.launch { preferencesRepository.setSmoothAudioFadesEnabled(enabled) }
+    }
+
+    fun setAutoplaySimilarEnabled(enabled: Boolean) {
+        engine.setAutoplayEnabled(enabled)
+        viewModelScope.launch { preferencesRepository.setAutoplaySimilarEnabled(enabled) }
+    }
+
+    fun setNowPlayingLayout(layout: NowPlayingLayoutStyle) {
+        viewModelScope.launch { preferencesRepository.setNowPlayingLayout(layout) }
+    }
+
+    fun setVisualizerStyle(style: VisualizerStyle) {
+        viewModelScope.launch { preferencesRepository.setVisualizerStyle(style) }
+    }
+
+    fun openArtistFromNowPlaying(artistName: String) {
+        val normalized = artistName.trim()
+        if (normalized.isEmpty()) return
+        val match = musicArtists.value.firstOrNull {
+            it.name.equals(normalized, ignoreCase = true)
+        }
+        val artistId = match?.id ?: com.example.data.MusicIdGenerator.artistId(normalized)
+        minimizePlayer()
+        openMusicDetail(MusicDetailDestination.Artist(artistId))
+    }
+
+    fun openAlbumFromNowPlaying(albumName: String, artistName: String = "") {
+        val normalizedAlbum = albumName.trim()
+        if (normalizedAlbum.isEmpty()) return
+        val match = musicAlbums.value.firstOrNull { album ->
+            album.title.equals(normalizedAlbum, ignoreCase = true) &&
+                (artistName.isBlank() || album.artistName.equals(artistName.trim(), ignoreCase = true))
+        } ?: musicAlbums.value.firstOrNull { it.title.equals(normalizedAlbum, ignoreCase = true) }
+        val albumId = match?.id ?: com.example.data.MusicIdGenerator.albumId(normalizedAlbum, artistName)
+        minimizePlayer()
+        openMusicDetail(MusicDetailDestination.Album(albumId))
+    }
+
+    // --- Phase 3 More Content Actions (RSS Podcasts, Internet Radio, Audiobooks) ---
+
+    fun dismissMoreContentStatus() {
+        _moreContentStatus.value = null
+    }
+
+    fun subscribePodcastFeed(feedUrl: String) {
+        viewModelScope.launch {
+            _isPodcastLoading.value = true
+            _moreContentStatus.value = null
+            val res = moreContentRepository.subscribeOrRefreshPodcast(feedUrl)
+            _isPodcastLoading.value = false
+            res.onSuccess { show ->
+                _moreContentStatus.value = "Subscribed to \"${show.title}\""
+            }.onFailure { err ->
+                _moreContentStatus.value = err.message ?: "Could not load RSS feed"
+            }
+        }
+    }
+
+    fun refreshPodcastFeed(feedUrl: String) {
+        viewModelScope.launch {
+            _isPodcastLoading.value = true
+            val res = moreContentRepository.subscribeOrRefreshPodcast(feedUrl)
+            _isPodcastLoading.value = false
+            res.onSuccess { show ->
+                _moreContentStatus.value = "Refreshed \"${show.title}\""
+            }.onFailure { err ->
+                _moreContentStatus.value = err.message ?: "Refresh failed"
+            }
+        }
+    }
+
+    fun unsubscribePodcast(feedUrl: String) {
+        viewModelScope.launch {
+            moreContentRepository.unsubscribePodcast(feedUrl)
+            _moreContentStatus.value = "Unsubscribed from podcast"
+        }
+    }
+
+    fun playPodcastEpisode(episode: PodcastEpisodeEntity) {
+        val localFile = episode.localFilePath?.let { java.io.File(it) }?.takeIf { it.exists() && it.length() > 0L }
+        resetOverlaysForPlayback(keepMinimized = false)
+        val resumeMs = episode.resumePositionMs.takeIf { it > 1_000L && !episode.isPlayed }
+        if (localFile != null) {
+            engine.openSingleMedia(
+                uri = Uri.fromFile(localFile),
+                startPositionOverrideMs = resumeMs,
+                autoPlay = true
+            )
+        } else {
+            engine.openStreamUrl(
+                rawUrl = episode.audioUrl,
+                startPositionOverrideMs = resumeMs,
+                autoPlay = true
+            )
+        }
+        showControlsTemporarily()
+    }
+
+    fun downloadPodcastEpisode(episode: PodcastEpisodeEntity) {
+        viewModelScope.launch {
+            val res = moreContentRepository.downloadEpisode(episode)
+            res.onSuccess {
+                _moreContentStatus.value = "Downloaded \"${episode.title}\" for offline listening"
+            }.onFailure { err ->
+                _moreContentStatus.value = "Download failed: ${err.message ?: "network error"}"
+            }
+        }
+    }
+
+    fun removePodcastDownload(episode: PodcastEpisodeEntity) {
+        viewModelScope.launch {
+            moreContentRepository.removeEpisodeDownload(episode)
+            _moreContentStatus.value = "Removed offline download"
+        }
+    }
+
+    fun markPodcastEpisodePlayed(episode: PodcastEpisodeEntity, played: Boolean) {
+        viewModelScope.launch {
+            moreContentRepository.markEpisodePlayed(episode.guid, played)
+        }
+    }
+
+    fun addRadioStation(name: String, streamUrl: String, genre: String) {
+        viewModelScope.launch {
+            val res = moreContentRepository.addCustomRadioStation(name, streamUrl, genre)
+            res.onSuccess { station ->
+                _moreContentStatus.value = "Added \"${station.name}\""
+            }.onFailure { err ->
+                _moreContentStatus.value = err.message ?: "Could not add station"
+            }
+        }
+    }
+
+    fun playRadioStation(station: RadioStationEntity) {
+        viewModelScope.launch {
+            moreContentRepository.markRadioPlayed(station.id)
+        }
+        resetOverlaysForPlayback(keepMinimized = false)
+        engine.openStreamUrl(rawUrl = station.streamUrl, autoPlay = true)
+        showControlsTemporarily()
+    }
+
+    fun toggleRadioFavorite(station: RadioStationEntity) {
+        viewModelScope.launch {
+            moreContentRepository.toggleRadioFavorite(station)
+        }
+    }
+
+    fun deleteRadioStation(station: RadioStationEntity) {
+        viewModelScope.launch {
+            moreContentRepository.deleteRadioStation(station.id)
+            showUndoBanner("Removed \"${station.name}\"") {
+                viewModelScope.launch {
+                    moreContentRepository.addCustomRadioStation(station.name, station.streamUrl, station.genre)
+                }
+            }
+        }
+    }
+
+    fun playAudiobookAt(track: Track, startPositionMs: Long) {
+        resetOverlaysForPlayback(keepMinimized = false)
+        engine.openSingleMedia(
+            uri = Uri.parse(track.uriString),
+            startPositionOverrideMs = startPositionMs.coerceAtLeast(0L),
+            autoPlay = true
+        )
+        showControlsTemporarily()
+    }
+
+    fun addAudiobookBookmark(trackUri: String, positionMs: Long, label: String, note: String = "") {
+        viewModelScope.launch {
+            moreContentRepository.addAudiobookBookmark(trackUri, positionMs, label, note)
+            _moreContentStatus.value = "Saved bookmark at ${com.example.ui.components.formatTrackTime(positionMs)}"
+        }
+    }
+
+    fun deleteAudiobookBookmark(bookmarkId: Long) {
+        viewModelScope.launch {
+            moreContentRepository.deleteAudiobookBookmark(bookmarkId)
+        }
+    }
+
+    // --- Relational Music Actions (Playlists, Follow, Ratings, Tags, Hidden Folders) ---
+
+    fun playTracks(tracks: List<Track>, startIndex: Int = 0, shuffle: Boolean = false) {
+        if (tracks.isEmpty()) return
+        val ordered = if (shuffle) tracks.shuffled() else tracks
+        val safeIdx = if (shuffle) 0 else startIndex.coerceIn(0, ordered.lastIndex)
+        val queue = ordered.map { track ->
+            PlaylistItem(
+                uri = Uri.parse(track.uriString),
+                title = track.title,
+                mediaKind = MediaKind.AUDIO,
+                isNetworkStream = false
+            )
+        }
+        resetOverlaysForPlayback(keepMinimized = false)
+        engine.openPlaylistItems(queue, startIndex = safeIdx)
+        showControlsTemporarily()
+    }
+
+    fun createPlaylist(
+        name: String,
+        description: String = "",
+        initialTrackUris: List<String> = emptyList(),
+        smartRule: SmartPlaylistRule? = null
+    ) {
+        viewModelScope.launch {
+            musicRepository.createPlaylist(name, description, initialTrackUris, smartRule)
+            showLibraryStatus("Created playlist \"${name.trim().ifBlank { "Untitled Playlist" }}\"")
+        }
+    }
+
+    fun renamePlaylist(playlistId: String, name: String, description: String) {
+        viewModelScope.launch {
+            musicRepository.renamePlaylist(playlistId, name, description)
+        }
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        viewModelScope.launch {
+            musicRepository.deletePlaylist(playlistId)
+            showLibraryStatus("Playlist deleted")
+        }
+    }
+
+    fun addTracksToPlaylist(playlistId: String, trackUris: List<String>) {
+        viewModelScope.launch {
+            musicRepository.addTracksToPlaylist(playlistId, trackUris)
+            showLibraryStatus("Added to playlist")
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: String, trackUri: String) {
+        viewModelScope.launch {
+            val beforeUris = musicRepository.observePlaylistTracks(playlistId).first().map { it.uriString }
+            val removedTitle = musicTracks.value.firstOrNull { it.uriString == trackUri }?.title ?: "Track"
+            musicRepository.removeTrackFromPlaylist(playlistId, trackUri)
+            showUndoBanner("Removed \"$removedTitle\"") {
+                viewModelScope.launch {
+                    musicRepository.reorderPlaylistTracks(playlistId, beforeUris)
+                }
+            }
+        }
+    }
+
+    fun reorderPlaylistTracks(playlistId: String, orderedTrackUris: List<String>) {
+        viewModelScope.launch {
+            musicRepository.reorderPlaylistTracks(playlistId, orderedTrackUris)
+        }
+    }
+
+    fun playNextTrack(track: Track) {
+        val entry = PlaylistItem(
+            uri = Uri.parse(track.uriString),
+            title = track.title,
+            mediaKind = MediaKind.AUDIO,
+            isNetworkStream = false
+        )
+        val hasActiveQueue = engine.state.value.hasMedia
+        engine.playNext(listOf(entry))
+        if (!hasActiveQueue) {
+            resetOverlaysForPlayback(keepMinimized = false)
+            showControlsTemporarily()
+        } else {
+            showLibraryStatus("Playing \"${track.title}\" next")
+        }
+    }
+
+    fun addTrackToQueue(track: Track) {
+        val uri = Uri.parse(track.uriString)
+        val hasActiveQueue = engine.state.value.hasMedia
+        engine.openFiles(listOf(uri), append = hasActiveQueue)
+        if (!hasActiveQueue) {
+            resetOverlaysForPlayback(keepMinimized = false)
+            showControlsTemporarily()
+        } else {
+            showLibraryStatus("Added \"${track.title}\" to queue")
+        }
+    }
+
+    fun toggleFavoriteForTrack(track: Track) {
+        viewModelScope.launch {
+            val nowLoved = favoriteRepository.toggleFavorite(
+                uriString = track.uriString,
+                title = track.title,
+                mediaKind = MediaKind.AUDIO.name,
+                durationMs = track.durationMs,
+                thumbnailPath = track.artworkPath
+            )
+            showLibraryStatus(
+                if (nowLoved) "Loved \"${track.title}\""
+                else "Removed \"${track.title}\" from Loved"
+            )
+        }
+    }
+
+    fun deleteTrackFromLibrary(track: Track, deleteUnderlyingFile: Boolean) {
+        val entity = uiState.value.library.mediaItems.firstOrNull { it.uriString == track.uriString } ?: return
+        deleteLibraryMediaItem(entity, deleteUnderlyingFile)
+    }
+
+    fun toggleFollowArtist(artistId: String, artistName: String) {
+        viewModelScope.launch {
+            val followed = musicRepository.toggleFollowArtist(artistId, artistName)
+            showLibraryStatus(if (followed) "Following $artistName" else "Unfollowed $artistName")
+        }
+    }
+
+    fun setTrackRating(trackUri: String, rating: Int) {
+        viewModelScope.launch { musicRepository.setTrackRating(trackUri, rating) }
+    }
+
+    fun setTrackCustomTags(trackUri: String, tags: List<String>) {
+        viewModelScope.launch { musicRepository.setTrackCustomTags(trackUri, tags) }
+    }
+
+    fun setTrackPinned(trackUri: String, pinned: Boolean) {
+        viewModelScope.launch { musicRepository.setTrackPinned(trackUri, pinned) }
+    }
+
+    fun setTrackPrivate(trackUri: String, isPrivate: Boolean) {
+        viewModelScope.launch { musicRepository.setTrackPrivate(trackUri, isPrivate) }
+    }
+
+    fun updateTrackMetadata(
+        trackUri: String,
+        title: String,
+        artist: String,
+        album: String,
+        genre: String,
+        year: Int,
+        artworkPath: String?
+    ) {
+        viewModelScope.launch {
+            musicRepository.updateTrackMetadata(trackUri, title, artist, album, genre, year, artworkPath)
+            showLibraryStatus("Updated track info")
+        }
+    }
+
+    fun updateFullTrackTags(
+        trackUri: String,
+        title: String,
+        artist: String,
+        album: String,
+        genre: String,
+        year: Int,
+        rating: Int,
+        customTags: List<String>,
+        isPinned: Boolean,
+        artworkPath: String?
+    ) {
+        viewModelScope.launch {
+            musicRepository.updateTrackMetadata(trackUri, title, artist, album, genre, year, artworkPath)
+            musicRepository.setTrackRating(trackUri, rating)
+            musicRepository.setTrackCustomTags(trackUri, customTags)
+            musicRepository.setTrackPinned(trackUri, isPinned)
+            showLibraryStatus("Saved tags for \"$title\"")
+        }
+    }
+
+    suspend fun copyPickedArtworkToLocalCache(sourceUri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val app = getApplication<Application>()
+            val dir = java.io.File(app.filesDir, "custom_artwork").apply { mkdirs() }
+            val outFile = java.io.File(dir, "art_${System.currentTimeMillis()}.jpg")
+            app.contentResolver.openInputStream(sourceUri)?.use { input ->
+                outFile.outputStream().use { out -> input.copyTo(out) }
+            }
+            outFile.absolutePath.takeIf { outFile.exists() && outFile.length() > 0L }
+        }.getOrNull()
+    }
+
+    fun removeTracksFromLibrary(trackUris: List<String>) {
+        if (trackUris.isEmpty()) return
+        viewModelScope.launch {
+            musicRepository.removeTracksFromLibrary(trackUris)
+            showLibraryStatus("Removed ${trackUris.size} track(s) from Vesper library")
+        }
+    }
+
+    fun setTracksPrivate(trackUris: List<String>, isPrivate: Boolean) {
+        if (trackUris.isEmpty()) return
+        viewModelScope.launch {
+            trackUris.forEach { musicRepository.setTrackPrivate(it, isPrivate) }
+            showLibraryStatus(
+                if (isPrivate) "Moved ${trackUris.size} track(s) to Private Vault"
+                else "Restored ${trackUris.size} track(s) to Library"
+            )
+        }
+    }
+
+    fun setPrivateVaultPin(pin: String): Boolean {
+        val hash = com.example.data.PrivateVaultSecurity.hashPin(pin)
+        if (hash.isBlank()) return false
+        viewModelScope.launch {
+            preferencesRepository.setPrivateVaultPinHash(hash)
+            _isPrivateVaultUnlocked.value = true
+            showLibraryStatus("Private Vault PIN saved")
+        }
+        return true
+    }
+
+    fun unlockPrivateVault(pin: String): Boolean {
+        val stored = uiState.value.preferences.privateVaultPinHash
+        val ok = com.example.data.PrivateVaultSecurity.verifyPin(pin, stored)
+        if (ok) _isPrivateVaultUnlocked.value = true
+        return ok
+    }
+
+    fun lockPrivateVault() {
+        _isPrivateVaultUnlocked.value = false
+    }
+
+    fun unlockPrivateVaultViaDeviceCredential() {
+        _isPrivateVaultUnlocked.value = true
+    }
+
+    fun clearPrivateVaultPin() {
+        viewModelScope.launch {
+            preferencesRepository.setPrivateVaultPinHash("")
+            _isPrivateVaultUnlocked.value = false
+            showLibraryStatus("Private Vault PIN cleared")
+        }
+    }
+
+    fun setReducedMotionEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setReducedMotionEnabled(enabled) }
+    }
+
+    fun setReducedTransparencyEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setReducedTransparencyEnabled(enabled) }
+    }
+
+    fun setCrashLoggingConsentEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setCrashLoggingConsentEnabled(enabled)
+            if (!enabled) {
+                com.example.data.VesperCrashLogger.clearCrashLog(getApplication())
+            }
+        }
+    }
+
+    fun clearCrashLogFromSettings() {
+        com.example.data.VesperCrashLogger.clearCrashLog(getApplication())
+        overlayState.update {
+            it.copy(storageStatusMessage = "Local crash log cleared")
+        }
+    }
+
+    fun startWifiTransfer() {
+        wifiTransferServer.start()
+    }
+
+    fun stopWifiTransfer() {
+        wifiTransferServer.stop()
+    }
+
+    fun exportBackupJsonToUri(targetUri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val app = getApplication<Application>()
+                val customPlaylists = musicPlaylists.value.filterNot { it.isSmart }
+                val backupPlaylists = customPlaylists.map { pl ->
+                    val tracks = musicRepository.observePlaylistTracks(pl.id).first()
+                    com.example.data.BackupPlaylistEntry(
+                        name = pl.name,
+                        description = pl.description,
+                        trackUris = tracks.map { it.uriString }
+                    )
+                }
+                val favUris = uiState.value.favoriteUris.toList()
+                val followed = musicArtists.value.filter { it.isFollowed }.map {
+                    com.example.data.BackupArtistEntry(artistId = it.id, artistName = it.name)
+                }
+                val overrides = musicTracks.value
+                    .filter { it.rating > 0 || it.customTags.isNotEmpty() || it.isPinned }
+                    .map {
+                        com.example.data.BackupTrackOverride(
+                            trackUri = it.uriString,
+                            rating = it.rating,
+                            customTags = it.customTags,
+                            isPinned = it.isPinned
+                        )
+                    }
+                val json = com.example.data.VesperBackupManager.exportBackupJson(
+                    playlists = backupPlaylists,
+                    favoriteUris = favUris,
+                    followedArtists = followed,
+                    trackOverrides = overrides
+                )
+                app.contentResolver.openOutputStream(targetUri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                } ?: error("Cannot open output file")
+                "Backed up ${backupPlaylists.size} playlists & ${favUris.size} favorites"
+            }
+            overlayState.update {
+                it.copy(storageStatusMessage = result.getOrElse { err -> "Backup failed: ${err.localizedMessage}" })
+            }
+        }
+    }
+
+    fun importBackupJsonFromUri(sourceUri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val app = getApplication<Application>()
+                val raw = app.contentResolver.openInputStream(sourceUri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Cannot read backup file")
+                val payload = com.example.data.VesperBackupManager.parseBackupJson(raw)
+                    ?: error("Invalid Vesper backup file")
+
+                payload.playlists.forEach { pl ->
+                    musicRepository.createPlaylist(
+                        name = pl.name,
+                        description = pl.description,
+                        initialTrackUris = pl.trackUris
+                    )
+                }
+                val trackByUri = musicTracks.value.associateBy { it.uriString }
+                payload.favoriteUris.forEach { uri ->
+                    val existing = trackByUri[uri]
+                    favoriteRepository.setFavorite(
+                        uriString = uri,
+                        title = existing?.title ?: uri.substringAfterLast('/'),
+                        mediaKind = MediaKind.AUDIO.name,
+                        durationMs = existing?.durationMs ?: 0L,
+                        thumbnailPath = existing?.artworkPath
+                    )
+                }
+                payload.followedArtists.forEach { artist ->
+                    database.musicDao().followArtist(
+                        FollowedArtistEntity(
+                            artistId = artist.artistId,
+                            artistName = artist.artistName,
+                            followedAtMs = System.currentTimeMillis()
+                        )
+                    )
+                }
+                payload.trackOverrides.forEach { ov ->
+                    if (ov.rating > 0) musicRepository.setTrackRating(ov.trackUri, ov.rating)
+                    if (ov.customTags.isNotEmpty()) musicRepository.setTrackCustomTags(ov.trackUri, ov.customTags)
+                    if (ov.isPinned) musicRepository.setTrackPinned(ov.trackUri, true)
+                }
+                "Restored ${payload.playlists.size} playlists & ${payload.favoriteUris.size} favorites"
+            }
+            overlayState.update {
+                it.copy(storageStatusMessage = result.getOrElse { err -> "Restore failed: ${err.localizedMessage}" })
+            }
+        }
+    }
+
+    fun deleteAllAppDataFromSettings() {
+        viewModelScope.launch {
+            stopWifiTransfer()
+            engine.closeMedia()
+            musicRepository.clearAllMusicData()
+            historyRepository.clearHistory()
+            streamHistoryRepository.clearHistory()
+            favoriteRepository.clearAll()
+            libraryRepository.clearThumbnailCache()
+            com.example.data.VesperCrashLogger.clearCrashLog(getApplication())
+            preferencesRepository.clearAllPreferences()
+            _isPrivateVaultUnlocked.value = false
+            _musicDetailStack.value = emptyList()
+            overlayState.update {
+                it.copy(
+                    thumbnailCacheBytes = 0L,
+                    storageStatusMessage = "All Vesper app data cleared"
+                )
+            }
+        }
+    }
+
+    fun setFolderHidden(folderKey: String, hidden: Boolean) {
+        viewModelScope.launch {
+            musicRepository.setFolderHidden(folderKey, hidden)
+            showLibraryStatus(if (hidden) "Folder hidden from library" else "Folder restored")
+        }
+    }
+
+    fun recordRecentSearch(query: String) {
+        viewModelScope.launch { musicRepository.recordRecentSearch(query) }
+    }
+
+    fun deleteRecentSearch(query: String) {
+        viewModelScope.launch { musicRepository.deleteRecentSearch(query) }
+    }
+
+    fun clearRecentSearches() {
+        viewModelScope.launch { musicRepository.clearRecentSearches() }
+    }
+
+    fun clearListeningStats() {
+        viewModelScope.launch {
+            musicRepository.clearListeningHistory()
+            showLibraryStatus("Listening history cleared")
+        }
     }
 
     // --- Loved / Favorites (Lark / Apple Music style) ---
@@ -993,6 +1995,40 @@ class PlayerViewModel(
         engine.setVirtualizerStrength(strength)
     }
 
+    fun setReverbPreset(preset: ReverbPreset) {
+        engine.setReverbPreset(preset)
+    }
+
+    fun setLoudnessNormalization(enabled: Boolean) {
+        engine.setLoudnessNormalization(enabled)
+    }
+
+    fun adjustLyricsOffsetMs(deltaMs: Long) {
+        engine.adjustLyricsOffsetMs(deltaMs)
+    }
+
+    fun resetLyricsOffset() {
+        engine.setLyricsOffsetMs(0L)
+    }
+
+    fun saveEditedLyrics(rawText: String) {
+        val uriStr = engine.state.value.mediaUri?.toString()
+        engine.saveEditedLyrics(rawText) { saved ->
+            if (!uriStr.isNullOrBlank() && saved != null) {
+                viewModelScope.launch {
+                    val plain = saved.lines.joinToString("\n") { it.text }
+                    moreContentRepository.cacheTrackLyrics(uriStr, plain)
+                }
+            }
+        }
+    }
+
+    fun playHistoryItem(item: PlaylistItem) {
+        overlayState.update { it.copy(videoZoomScale = 1f) }
+        engine.playHistoryItem(item)
+        showControlsTemporarily()
+    }
+
     fun toggleVideoMirror() {
         engine.toggleVideoMirror()
         showControlsTemporarily()
@@ -1042,7 +2078,16 @@ class PlayerViewModel(
     }
 
     fun removePlaylistItem(index: Int) {
+        val snap = engine.state.value
+        val item = snap.playlist.getOrNull(index)
+        val previousQueue = snap.playlist
+        val previousIndex = snap.currentIndex
         engine.removePlaylistItem(index)
+        if (item != null && previousQueue.size > 1) {
+            showUndoBanner("Removed \"${item.title}\" from Up Next") {
+                engine.openPlaylistItems(previousQueue, startIndex = previousIndex.coerceIn(0, previousQueue.lastIndex))
+            }
+        }
     }
 
     fun nextTrack() {
@@ -1658,6 +2703,7 @@ class PlayerViewModel(
         lockHintJob?.cancel()
         libraryScanJob?.cancel()
         mediaObserverDebounceJob?.cancel()
+        wifiTransferServer.stop()
         engine.detachListener()
     }
 

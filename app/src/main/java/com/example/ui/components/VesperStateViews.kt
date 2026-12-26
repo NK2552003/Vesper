@@ -180,7 +180,7 @@ fun VesperLoadingStateCard(
     val spacing = VesperTheme.spacing
 
     Surface(
-        color = colors.panel,
+        color = Color.Transparent,
         shape = RoundedCornerShape(spacing.panelRadius),
         modifier = modifier
             .widthIn(max = 380.dp)
