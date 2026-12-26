@@ -32,7 +32,6 @@ import com.example.ui.screens.AudiobookDetailScreen
 import com.example.ui.screens.AudiobooksHubScreen
 import com.example.ui.screens.InternetRadioScreen
 import com.example.ui.screens.MusicBrowseScreen
-import com.example.ui.screens.MusicSearchScreen
 import com.example.ui.screens.PodcastShowDetailScreen
 import com.example.ui.screens.PodcastsHubScreen
 import com.example.ui.screens.WelcomeScreen
@@ -486,17 +485,18 @@ class Phase3MoreContentTest {
             }
         }
 
-        composeTestRule.onNodeWithTag("home_made_for_you_section").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_made_for_you_section").assertDoesNotExist()
         composeTestRule.onNodeWithTag("home_favorite_artists_section").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("home_customize_sections_button")
-            .performScrollTo()
-            .performClick()
-        composeTestRule.onNodeWithTag("home_section_up_MADE_FOR_YOU").performClick()
+        composeTestRule.onNodeWithTag("home_options_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("home_customize_sections_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("home_section_up_FAVORITE_ARTISTS").performClick()
         composeTestRule.onNodeWithTag("home_sections_save").performClick()
 
         assertNotNull(savedOrder)
-        assertEquals(HomeSectionId.MADE_FOR_YOU, savedOrder!!.first())
+        assertEquals(HomeSectionId.FAVORITE_ARTISTS, savedOrder!!.first())
     }
 
     @Test
@@ -585,28 +585,35 @@ class Phase3MoreContentTest {
 
         composeTestRule.setContent {
             VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
-                MusicSearchScreen(
+                MusicBrowseScreen(
                     tracks = listOf(track),
-                    artists = emptyList(),
                     albums = emptyList(),
-                    playlists = emptyList(),
                     genres = emptyList(),
-                    libraryMedia = emptyList(),
-                    recentSearches = emptyList(),
                     currentPlayingUri = null,
+                    streamHistory = emptyList(),
+                    isOffline = false,
+                    isLibraryLoaded = true,
                     hasLeftSidebar = false,
                     hasMiniPlayer = false,
                     onPlayTracks = { list, idx, _ -> playedLyricsTrack = list[idx] },
-                    onPlayLibraryVideo = { _, _ -> },
                     onOpenAlbum = {},
-                    onOpenArtist = {},
-                    onOpenPlaylist = {},
                     onOpenGenre = {},
                     onTrackMoreClick = {},
+                    onAutoScanStorage = {},
+                    onPlayStreamUrl = {},
+                    onRemoveStreamUrl = {},
+                    onClearStreamHistory = {},
+                    onOpenSettings = {},
+                    artists = emptyList(),
+                    playlists = emptyList(),
+                    libraryMedia = emptyList(),
+                    recentSearches = emptyList(),
+                    onPlayLibraryVideo = { _, _ -> },
+                    onOpenArtist = {},
+                    onOpenPlaylist = {},
                     onRecordSearch = {},
                     onDeleteRecentSearch = {},
                     onClearRecentSearches = {},
-                    onOpenSettings = {},
                     lyricsCache = lyrics,
                     podcastEpisodes = listOf(ep),
                     radioStations = listOf(station),

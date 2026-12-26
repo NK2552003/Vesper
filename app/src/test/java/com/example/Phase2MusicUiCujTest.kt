@@ -28,7 +28,6 @@ import com.example.ui.screens.ArtistDetailScreen
 import com.example.ui.screens.MusicBrowseScreen
 import com.example.ui.screens.MusicLibraryHubScreen
 import com.example.ui.screens.MusicLibrarySectionScreen
-import com.example.ui.screens.MusicSearchScreen
 import com.example.ui.screens.PlaylistDetailScreen
 import com.example.ui.theme.AccentOption
 import com.example.ui.theme.ThemeMode
@@ -170,7 +169,6 @@ class Phase2MusicUiCujTest {
         val genre = sampleGenre(tracks)
         var openedSection: MusicLibrarySection? = null
         var createdPlaylistName: String? = null
-        var settingsOpened = false
 
         composeTestRule.setContent {
             VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
@@ -191,7 +189,7 @@ class Phase2MusicUiCujTest {
                     onOpenAlbum = {},
                     onCreatePlaylist = { name, _ -> createdPlaylistName = name },
                     onAutoScanStorage = {},
-                    onOpenSettings = { settingsOpened = true }
+                    onOpenSettings = {}
                 )
             }
         }
@@ -201,9 +199,7 @@ class Phase2MusicUiCujTest {
         composeTestRule.waitForIdle()
         assertEquals(MusicLibrarySection.SONGS, openedSection)
 
-        composeTestRule.onNodeWithTag("header_settings_button").assertIsDisplayed().performClick()
-        composeTestRule.waitForIdle()
-        assertTrue(settingsOpened)
+        composeTestRule.onNodeWithTag("header_settings_button").assertDoesNotExist()
 
         composeTestRule.onNodeWithTag("library_new_playlist_button").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
@@ -428,10 +424,9 @@ class Phase2MusicUiCujTest {
     }
 
     @Test
-    fun `MusicBrowseScreen plays Daily Mix and Surprise Me, and MusicSearchScreen finds typo-tolerant results`() {
+    fun `MusicBrowseScreen plays Daily Mix and supports integrated search`() {
         val tracks = sampleTracks()
         val album = sampleAlbum(tracks)
-        val artist = sampleArtist(tracks)
         val genre = sampleGenre(tracks)
         var browsePlayedCount = 0
 
@@ -468,7 +463,7 @@ class Phase2MusicUiCujTest {
     }
 
     @Test
-    fun `MusicSearchScreen returns grouped typo-tolerant results for Songs, Artists, and Albums`() {
+    fun `MusicBrowseScreen bottom search returns grouped typo-tolerant results building upward`() {
         val tracks = sampleTracks()
         val album = sampleAlbum(tracks)
         val artist = sampleArtist(tracks)
@@ -477,28 +472,35 @@ class Phase2MusicUiCujTest {
 
         composeTestRule.setContent {
             VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
-                MusicSearchScreen(
+                MusicBrowseScreen(
                     tracks = tracks,
-                    artists = listOf(artist),
                     albums = listOf(album),
-                    playlists = emptyList(),
                     genres = listOf(genre),
-                    libraryMedia = emptyList(),
-                    recentSearches = emptyList(),
                     currentPlayingUri = null,
+                    streamHistory = emptyList(),
+                    isOffline = false,
+                    isLibraryLoaded = true,
                     hasLeftSidebar = false,
                     hasMiniPlayer = false,
                     onPlayTracks = { _, _, _ -> },
-                    onPlayLibraryVideo = { _, _ -> },
                     onOpenAlbum = {},
-                    onOpenArtist = { openedArtistId = it },
-                    onOpenPlaylist = {},
                     onOpenGenre = {},
                     onTrackMoreClick = {},
+                    onAutoScanStorage = {},
+                    onPlayStreamUrl = {},
+                    onRemoveStreamUrl = {},
+                    onClearStreamHistory = {},
+                    onOpenSettings = {},
+                    artists = listOf(artist),
+                    playlists = emptyList(),
+                    libraryMedia = emptyList(),
+                    recentSearches = emptyList(),
+                    onPlayLibraryVideo = { _, _ -> },
+                    onOpenArtist = { openedArtistId = it },
+                    onOpenPlaylist = {},
                     onRecordSearch = {},
                     onDeleteRecentSearch = {},
-                    onClearRecentSearches = {},
-                    onOpenSettings = {}
+                    onClearRecentSearches = {}
                 )
             }
         }

@@ -18,25 +18,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,8 +50,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
-import com.example.ui.components.VesperFloatingGlassHeader
+import com.example.ui.components.VesperFloatingBackButton
+import com.example.ui.components.VesperFloatingReveal
 import com.example.ui.components.VesperLogoMark
+import com.example.ui.components.VesperTopTitleHeader
+import com.example.ui.components.rememberFloatingChromeVisible
 import com.example.ui.components.rememberVesperBackdropState
 import com.example.ui.components.vesperBackdropSource
 import com.example.ui.theme.VesperMotion
@@ -136,9 +136,7 @@ fun AboutScreen(
     var expandedLicenseId by remember { mutableStateOf<String?>(null) }
     val scrollState = rememberScrollState()
     val backdropState = rememberVesperBackdropState()
-    val isHeaderScrolled by remember {
-        derivedStateOf { scrollState.value > 12 }
-    }
+    val backButtonVisible by rememberFloatingChromeVisible(scrollState)
 
     BackHandler(onBack = onBack)
 
@@ -158,10 +156,11 @@ fun AboutScreen(
                 .padding(horizontal = spacing.screenMargin),
             verticalArrangement = Arrangement.spacedBy(spacing.sectionSpacing)
         ) {
-            Spacer(
-                modifier = Modifier
-                    .statusBarsPadding()
-                    .height(72.dp)
+            VesperTopTitleHeader(
+                title = stringResource(R.string.about_title),
+                maxWidth = 760.dp,
+                horizontalPadding = 0.dp,
+                headerTestTag = "about_floating_header"
             )
 
             // Brand & version hero card
@@ -282,31 +281,26 @@ fun AboutScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(spacing.xxl))
+            Spacer(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .height(104.dp)
+            )
         }
 
-        VesperFloatingGlassHeader(
-            title = stringResource(R.string.about_title),
-            isScrolled = isHeaderScrolled,
-            backdropState = backdropState,
-            maxWidth = 760.dp,
-            leadingIsIconButton = true,
-            leading = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("about_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            },
-            headerTestTag = "about_floating_header",
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
+        VesperFloatingReveal(
+            visible = backButtonVisible,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+                .padding(start = spacing.screenMargin, bottom = 16.dp)
+        ) {
+            VesperFloatingBackButton(
+                onClick = onBack,
+                backdropState = backdropState,
+                testTag = "about_back_button"
+            )
+        }
     }
 }
 

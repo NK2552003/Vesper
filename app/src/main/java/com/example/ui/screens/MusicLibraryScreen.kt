@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -26,15 +28,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import android.content.Intent
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.Sort
@@ -59,29 +64,25 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,7 +91,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -102,7 +105,6 @@ import com.example.data.Album
 import com.example.data.Artist
 import com.example.data.Genre
 import com.example.data.LibraryFolderEntity
-import com.example.data.LibraryLogic
 import com.example.data.LibrarySortOrder
 import com.example.data.Playlist
 import com.example.data.RecentMediaEntity
@@ -114,14 +116,24 @@ import com.example.ui.components.AudioQualityPill
 import com.example.ui.components.CreateEditPlaylistDialog
 import com.example.ui.components.LibrarySortSheet
 import com.example.ui.components.MusicActionPillRow
-import com.example.ui.components.MusicArtworkBox
 import com.example.ui.components.MusicTrackRow
 import com.example.ui.components.PlaylistCollageArtwork
-import com.example.ui.components.VesperFloatingGlassHeader
+import com.example.ui.components.VesperBackdropBlurBackground
+import com.example.ui.components.VesperBottomFloatingBar
+import com.example.ui.components.VesperBottomSheetActionRow
 import com.example.ui.components.VesperEmptyStateView
+import com.example.ui.components.VesperFloatingBackButton
+import com.example.ui.components.VesperFloatingCapsuleBar
+import com.example.ui.components.VesperFloatingCapsuleIconButton
+import com.example.ui.components.VesperFloatingCircleButton
+import com.example.ui.components.VesperFloatingReveal
 import com.example.ui.components.VesperShimmerPlaceholder
+import com.example.ui.components.VesperTopTitleHeader
 import com.example.ui.components.formatTrackTime
 import com.example.ui.components.genreAccentColor
+import com.example.ui.components.rememberFloatingChromeVisible
+import com.example.ui.components.vesperMediaCardShape
+import com.example.ui.components.vesperShellBottomOffset
 import com.example.ui.theme.VesperTheme
 import java.util.Locale
 
@@ -152,7 +164,7 @@ fun MusicLibraryHubScreen(
     onOpenAlbum: (String) -> Unit,
     onCreatePlaylist: (name: String, description: String) -> Unit,
     onAutoScanStorage: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onOpenStats: () -> Unit = {},
     onOpenDuplicateFinder: () -> Unit = {},
     onOpenPrivateVault: () -> Unit = {},
@@ -162,9 +174,7 @@ fun MusicLibraryHubScreen(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val listState = rememberLazyListState()
-    val isScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 12 }
-    }
+    val chromeVisible by rememberFloatingChromeVisible(listState)
     var showCreatePlaylist by rememberSaveable { mutableStateOf(false) }
 
     val favoritesCount = remember(tracks) { tracks.count { it.isFavorite } }
@@ -198,23 +208,24 @@ fun MusicLibraryHubScreen(
             maxWidth >= 600.dp -> 3
             else -> 2
         }
-        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val bottomPad = when {
-            hasLeftSidebar && hasMiniPlayer -> 112.dp + navBottom
-            hasLeftSidebar -> spacing.xl + navBottom
-            hasMiniPlayer -> 184.dp + navBottom
-            else -> 108.dp + navBottom
-        }
+        val shellOffset = vesperShellBottomOffset(
+            hasLeftSidebar = hasLeftSidebar,
+            hasMiniPlayer = hasMiniPlayer
+        )
+        val bottomPad = navBottom + shellOffset + 84.dp
 
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(
-                top = statusTop + 76.dp,
-                bottom = bottomPad
-            ),
+            contentPadding = PaddingValues(bottom = bottomPad),
             modifier = Modifier.fillMaxSize()
         ) {
+            item(key = "library_top_title") {
+                VesperTopTitleHeader(
+                    title = stringResource(R.string.dock_library),
+                    headerTestTag = "library_hub_header"
+                )
+            }
             // Crisp category rows
             itemsIndexed(categories, key = { _, cat -> cat.section.name }) { idx, cat ->
                 Box(
@@ -425,35 +436,20 @@ fun MusicLibraryHubScreen(
             }
         }
 
-        VesperFloatingGlassHeader(
-            title = stringResource(R.string.dock_library),
-            isScrolled = isScrolled,
-            actions = {
-                IconButton(
+        // Bottom-right floating New Playlist orb (Settings lives solely on the Glass Dock)
+        VesperBottomFloatingBar(
+            visible = chromeVisible,
+            bottomExtraPadding = shellOffset,
+            trailingContent = {
+                VesperFloatingCircleButton(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.action_new_playlist),
                     onClick = { showCreatePlaylist = true },
-                    modifier = Modifier.testTag("library_new_playlist_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = stringResource(R.string.action_new_playlist),
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("header_settings_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = stringResource(R.string.cd_open_settings),
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                    tint = colors.accent,
+                    testTag = "library_new_playlist_button"
+                )
             },
-            headerTestTag = "library_hub_header",
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 
@@ -472,8 +468,9 @@ fun MusicLibraryHubScreen(
 
 /**
  * Full-featured Library sub-page screen for Playlists, Artists, Albums, Songs, Genres,
- * Folders, Downloads, Recently Added, Favorites, and Listening History.
+ * Folders, Favorites, and Listening History — redesigned bottom-first with floating controls.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MusicLibrarySectionScreen(
     section: MusicLibrarySection,
@@ -535,9 +532,9 @@ fun MusicLibrarySectionScreen(
     })
 
     val listState = rememberLazyListState()
-    val isScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 12 }
-    }
+    val gridState = rememberLazyGridState()
+    val listChromeVisible by rememberFloatingChromeVisible(listState)
+    val gridChromeVisible by rememberFloatingChromeVisible(gridState)
 
     val titleRes = when (section) {
         MusicLibrarySection.PLAYLISTS -> R.string.library_section_playlists
@@ -548,6 +545,12 @@ fun MusicLibrarySectionScreen(
         MusicLibrarySection.FOLDERS -> R.string.library_section_folders
         MusicLibrarySection.FAVORITES -> R.string.library_section_favorites
         MusicLibrarySection.HISTORY -> R.string.library_section_history
+    }
+
+    val headerTitle = if (isSelectionMode) {
+        stringResource(R.string.library_multiselect_selected_format, selectedUris.size)
+    } else {
+        stringResource(titleRes)
     }
 
     val supportsGridToggle = section in setOf(
@@ -563,6 +566,8 @@ fun MusicLibrarySectionScreen(
         MusicLibrarySection.FAVORITES
     )
     val supportsMultiSelect = section == MusicLibrarySection.SONGS || section == MusicLibrarySection.FAVORITES
+    val isCurrentlyGrid = isGridView && supportsGridToggle
+    val chromeVisible = searchOpen || isSelectionMode || (if (isCurrentlyGrid) gridChromeVisible else listChromeVisible)
 
     val q = query.trim().lowercase(Locale.US)
     val filteredTracks = remember(tracks, section, q, sortOrder) {
@@ -621,24 +626,34 @@ fun MusicLibrarySectionScreen(
         }
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val topPad = statusTop + if (searchOpen) 136.dp else 76.dp
-        val bottomPad = when {
-            hasLeftSidebar && hasMiniPlayer -> 112.dp + navBottom
-            hasLeftSidebar -> spacing.xl + navBottom
-            hasMiniPlayer -> 184.dp + navBottom
-            else -> 108.dp + navBottom
-        }
+        val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+        val isImeVisible = imeBottom > navBottom + 24.dp
+        val shellOffset = vesperShellBottomOffset(
+            hasLeftSidebar = hasLeftSidebar,
+            hasMiniPlayer = hasMiniPlayer
+        )
+        val floatingBarBottom = if (isImeVisible) imeBottom + 10.dp else navBottom + 12.dp + shellOffset
+        val topPad = statusTop + 68.dp
+        val bottomPad = floatingBarBottom + (if (searchOpen && !isSelectionMode) 140.dp else 80.dp)
 
         when (section) {
             MusicLibrarySection.PLAYLISTS -> {
                 if (isGridView) {
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Fixed(columns),
-                        contentPadding = PaddingValues(start = spacing.screenMargin, end = spacing.screenMargin, top = topPad, bottom = bottomPad),
+                        contentPadding = PaddingValues(start = spacing.screenMargin, end = spacing.screenMargin, top = 0.dp, bottom = bottomPad),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            VesperTopTitleHeader(
+                                title = headerTitle,
+                                horizontalPadding = 0.dp,
+                                headerTestTag = "library_section_header"
+                            )
+                        }
                         item {
                             CreatePlaylistGridTile(onClick = { showCreatePlaylist = true })
                         }
@@ -649,9 +664,15 @@ fun MusicLibrarySectionScreen(
                 } else {
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
+                        contentPadding = PaddingValues(bottom = bottomPad),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        item {
+                            VesperTopTitleHeader(
+                                title = headerTitle,
+                                headerTestTag = "library_section_header"
+                            )
+                        }
                         item {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -688,22 +709,33 @@ fun MusicLibrarySectionScreen(
 
             MusicLibrarySection.ARTISTS -> {
                 if (filteredArtists.isEmpty()) {
-                    CenteredEmptySection(Icons.Rounded.Person, "No Artists Found", "Indexed music with artist metadata will appear here.", topPad, bottomPad)
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        VesperTopTitleHeader(title = headerTitle, headerTestTag = "library_section_header")
+                        CenteredEmptySection(Icons.Rounded.Person, "No Artists Found", "Indexed music with artist metadata will appear here.", 0.dp, bottomPad)
+                    }
                 } else if (isGridView) {
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Fixed(columns),
-                        contentPadding = PaddingValues(start = spacing.screenMargin, end = spacing.screenMargin, top = topPad, bottom = bottomPad),
+                        contentPadding = PaddingValues(start = spacing.screenMargin, end = spacing.screenMargin, top = 0.dp, bottom = bottomPad),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            VesperTopTitleHeader(
+                                title = headerTitle,
+                                horizontalPadding = 0.dp,
+                                headerTestTag = "library_section_header"
+                            )
+                        }
                         items(filteredArtists, key = { it.id }) { artist ->
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(vesperMediaCardShape(14.dp))
                                     .clickable { onOpenArtist(artist.id) }
-                                    .padding(4.dp)
+                                    .padding(bottom = 4.dp)
                                     .testTag("artist_card_${artist.id}")
                             ) {
                                 ArtistAvatarBox(
@@ -716,13 +748,15 @@ fun MusicLibrarySectionScreen(
                                     text = artist.name,
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = colors.textPrimary,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "${artist.trackCount} songs",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -730,9 +764,15 @@ fun MusicLibrarySectionScreen(
                 } else {
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
+                        contentPadding = PaddingValues(bottom = bottomPad),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        item {
+                            VesperTopTitleHeader(
+                                title = headerTitle,
+                                headerTestTag = "library_section_header"
+                            )
+                        }
                         items(filteredArtists, key = { it.id }) { artist ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -780,15 +820,26 @@ fun MusicLibrarySectionScreen(
 
             MusicLibrarySection.ALBUMS -> {
                 if (filteredAlbums.isEmpty()) {
-                    CenteredEmptySection(Icons.Rounded.Album, "No Albums Found", "Scan local audio folders to browse your albums.", topPad, bottomPad)
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        VesperTopTitleHeader(title = headerTitle, headerTestTag = "library_section_header")
+                        CenteredEmptySection(Icons.Rounded.Album, "No Albums Found", "Scan local audio folders to browse your albums.", 0.dp, bottomPad)
+                    }
                 } else if (isGridView) {
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Fixed(columns),
-                        contentPadding = PaddingValues(start = spacing.screenMargin, end = spacing.screenMargin, top = topPad, bottom = bottomPad),
+                        contentPadding = PaddingValues(start = spacing.screenMargin, end = spacing.screenMargin, top = 0.dp, bottom = bottomPad),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            VesperTopTitleHeader(
+                                title = headerTitle,
+                                horizontalPadding = 0.dp,
+                                headerTestTag = "library_section_header"
+                            )
+                        }
                         items(filteredAlbums, key = { it.id }) { album ->
                             AlbumGridCard(album = album, onClick = { onOpenAlbum(album.id) })
                         }
@@ -796,9 +847,15 @@ fun MusicLibrarySectionScreen(
                 } else {
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
+                        contentPadding = PaddingValues(bottom = bottomPad),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        item {
+                            VesperTopTitleHeader(
+                                title = headerTitle,
+                                headerTestTag = "library_section_header"
+                            )
+                        }
                         items(filteredAlbums, key = { it.id }) { album ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -845,15 +902,26 @@ fun MusicLibrarySectionScreen(
 
             MusicLibrarySection.GENRES -> {
                 if (filteredGenres.isEmpty()) {
-                    CenteredEmptySection(Icons.Rounded.Style, "No Genres Yet", "Audio files with genre tags will be organized here.", topPad, bottomPad)
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        VesperTopTitleHeader(title = headerTitle, headerTestTag = "library_section_header")
+                        CenteredEmptySection(Icons.Rounded.Style, "No Genres Yet", "Audio files with genre tags will be organized here.", 0.dp, bottomPad)
+                    }
                 } else {
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Fixed(if (isGridView) columns else 1),
-                        contentPadding = PaddingValues(start = spacing.screenMargin, end = spacing.screenMargin, top = topPad, bottom = bottomPad),
+                        contentPadding = PaddingValues(start = spacing.screenMargin, end = spacing.screenMargin, top = 0.dp, bottom = bottomPad),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            VesperTopTitleHeader(
+                                title = headerTitle,
+                                horizontalPadding = 0.dp,
+                                headerTestTag = "library_section_header"
+                            )
+                        }
                         items(filteredGenres, key = { it.id }) { genre ->
                             val tint = genreAccentColor(genre.accentSeed)
                             Box(
@@ -900,13 +968,22 @@ fun MusicLibrarySectionScreen(
                     folders.filter { it.treeUriString in hiddenFolderKeys }
                 }
                 if (folders.isEmpty()) {
-                    CenteredEmptySection(Icons.Rounded.Folder, "No Audio Folders", "Scan storage to browse, play, shuffle, or hide folders.", topPad, bottomPad)
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        VesperTopTitleHeader(title = headerTitle, headerTestTag = "library_section_header")
+                        CenteredEmptySection(Icons.Rounded.Folder, "No Audio Folders", "Scan storage to browse, play, shuffle, or hide folders.", 0.dp, bottomPad)
+                    }
                 } else {
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
+                        contentPadding = PaddingValues(bottom = bottomPad),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        item {
+                            VesperTopTitleHeader(
+                                title = headerTitle,
+                                headerTestTag = "library_section_header"
+                            )
+                        }
                         items(visibleFolders, key = { it.treeUriString }) { folder ->
                             val folderTracks = tracksByFolder[folder.treeUriString].orEmpty()
                             LibraryFolderManageRow(
@@ -944,24 +1021,21 @@ fun MusicLibrarySectionScreen(
 
             MusicLibrarySection.HISTORY -> {
                 if (recentMedia.isEmpty()) {
-                    CenteredEmptySection(Icons.Rounded.History, "No Listening History", "Tracks and videos you play will appear here unless Private Session is active.", topPad, bottomPad)
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        VesperTopTitleHeader(title = headerTitle, headerTestTag = "library_section_header")
+                        CenteredEmptySection(Icons.Rounded.History, "No Listening History", "Tracks and videos you play will appear here unless Private Session is active.", 0.dp, bottomPad)
+                    }
                 } else {
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
+                        contentPadding = PaddingValues(bottom = bottomPad),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         item {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = spacing.screenMargin, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                TextButton(onClick = { showClearHistoryConfirm = true }) {
-                                    Text("Clear History", color = colors.accent)
-                                }
-                            }
+                            VesperTopTitleHeader(
+                                title = headerTitle,
+                                headerTestTag = "library_section_header"
+                            )
                         }
                         items(recentMedia, key = { it.uriString }) { recent ->
                             Row(
@@ -1001,16 +1075,24 @@ fun MusicLibrarySectionScreen(
                         MusicLibrarySection.FAVORITES -> "Tap the heart on any song to build your Favorites."
                         else -> "No matching songs found in your library."
                     }
-                    CenteredEmptySection(Icons.Rounded.MusicNote, "No Songs Yet", emptyMsg, topPad, bottomPad)
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        VesperTopTitleHeader(title = headerTitle, headerTestTag = "library_section_header")
+                        CenteredEmptySection(Icons.Rounded.MusicNote, "No Songs Yet", emptyMsg, 0.dp, bottomPad)
+                    }
                 } else {
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(
-                            top = topPad,
-                            bottom = bottomPad + if (isSelectionMode) 88.dp else 0.dp
+                            bottom = bottomPad + if (isSelectionMode) 76.dp else 0.dp
                         ),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        item {
+                            VesperTopTitleHeader(
+                                title = headerTitle,
+                                headerTestTag = "library_section_header"
+                            )
+                        }
                         if (!isSelectionMode) {
                             item {
                                 MusicActionPillRow(
@@ -1070,235 +1152,274 @@ fun MusicLibrarySectionScreen(
             }
         }
 
-        if (isSelectionMode && supportsMultiSelect) {
-            val selectedTracks = remember(filteredTracks, selectedUris) {
-                filteredTracks.filter { it.uriString in selectedUris }
-            }
-            val selectedList = remember(selectedTracks) { selectedTracks.map { it.uriString } }
-            Surface(
-                color = colors.panel,
-                shape = RoundedCornerShape(18.dp),
-                shadowElevation = 6.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(
-                        start = spacing.screenMargin,
-                        end = spacing.screenMargin,
-                        bottom = navBottom + if (hasMiniPlayer) 82.dp else 16.dp
-                    )
-                    .fillMaxWidth()
-                    .widthIn(max = 720.dp)
-                    .border(0.8.dp, colors.divider.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-                    .testTag("library_multiselect_bar")
-            ) {
-                Row(
+        // Bottom-anchored floating controls (Back on bottom-left, actions/search on bottom-right)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(
+                    start = spacing.screenMargin,
+                    end = spacing.screenMargin,
+                    bottom = floatingBarBottom
+                )
+        ) {
+            if (isSelectionMode && supportsMultiSelect) {
+                val selectedTracks = remember(filteredTracks, selectedUris) {
+                    filteredTracks.filter { it.uriString in selectedUris }
+                }
+                val selectedList = remember(selectedTracks) { selectedTracks.map { it.uriString } }
+                VesperFloatingCapsuleBar(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                        .widthIn(max = 720.dp)
+                        .testTag("library_multiselect_bar")
                 ) {
-                    IconButton(
-                        enabled = selectedTracks.isNotEmpty(),
-                        onClick = {
-                            onPlayTracks(selectedTracks, 0, false)
-                            isSelectionMode = false
-                            selectedUris = emptySet()
-                        },
-                        modifier = Modifier.testTag("batch_action_play")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        IconButton(
+                            enabled = selectedTracks.isNotEmpty(),
+                            onClick = {
+                                onPlayTracks(selectedTracks, 0, false)
+                                isSelectionMode = false
+                                selectedUris = emptySet()
+                            },
+                            modifier = Modifier.testTag("batch_action_play")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play selected",
+                                tint = if (selectedTracks.isNotEmpty()) colors.accent else colors.textMuted
+                            )
+                        }
+                        IconButton(
+                            enabled = selectedList.isNotEmpty(),
+                            onClick = {
+                                onBatchAddToPlaylist(selectedList)
+                                isSelectionMode = false
+                                selectedUris = emptySet()
+                            },
+                            modifier = Modifier.testTag("batch_action_playlist")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                contentDescription = "Add selected to playlist",
+                                tint = if (selectedList.isNotEmpty()) colors.textPrimary else colors.textMuted
+                            )
+                        }
+                        IconButton(
+                            enabled = selectedTracks.isNotEmpty(),
+                            onClick = {
+                                val summary = selectedTracks.joinToString("\n") { "${it.title} — ${it.artistName}" }
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, summary)
+                                }
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share tracks"))
+                                }
+                            },
+                            modifier = Modifier.testTag("batch_action_share")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = "Share selected",
+                                tint = if (selectedTracks.isNotEmpty()) colors.textPrimary else colors.textMuted
+                            )
+                        }
+                        IconButton(
+                            enabled = selectedList.isNotEmpty(),
+                            onClick = {
+                                onBatchMoveToVault(selectedList)
+                                isSelectionMode = false
+                                selectedUris = emptySet()
+                            },
+                            modifier = Modifier.testTag("batch_action_vault")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = stringResource(R.string.action_move_to_vault),
+                                tint = if (selectedList.isNotEmpty()) colors.textPrimary else colors.textMuted
+                            )
+                        }
+                        IconButton(
+                            enabled = selectedList.isNotEmpty(),
+                            onClick = { showBatchDeleteConfirm = true },
+                            modifier = Modifier.testTag("batch_action_delete")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Remove selected",
+                                tint = if (selectedList.isNotEmpty()) colors.error else colors.textMuted
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (searchOpen && !isSelectionMode) {
+                val pillShape = RoundedCornerShape(28.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 720.dp)
+                        .shadow(8.dp, pillShape, ambientColor = colors.glassShadow, spotColor = colors.glassShadow)
+                        .clip(pillShape)
+                        .border(0.75.dp, colors.accent.copy(alpha = 0.5f), pillShape)
+                ) {
+                    VesperBackdropBlurBackground(
+                        backdropState = null,
+                        shape = pillShape,
+                        tintColor = colors.panelElevated.copy(alpha = 0.92f),
+                        fallbackTintColor = colors.panelElevated.copy(alpha = 0.96f),
+                        modifier = Modifier.matchParentSize()
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .padding(start = 16.dp, end = 6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Play selected",
-                            tint = if (selectedTracks.isNotEmpty()) colors.accent else colors.textMuted
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(20.dp)
                         )
-                    }
-                    IconButton(
-                        enabled = selectedList.isNotEmpty(),
-                        onClick = {
-                            onBatchAddToPlaylist(selectedList)
-                            isSelectionMode = false
-                            selectedUris = emptySet()
-                        },
-                        modifier = Modifier.testTag("batch_action_playlist")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                            contentDescription = "Add selected to playlist",
-                            tint = if (selectedList.isNotEmpty()) colors.textPrimary else colors.textMuted
-                        )
-                    }
-                    IconButton(
-                        enabled = selectedTracks.isNotEmpty(),
-                        onClick = {
-                            val summary = selectedTracks.joinToString("\n") { "${it.title} — ${it.artistName}" }
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, summary)
+                        Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.weight(1f)) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = "Filter ${stringResource(titleRes).lowercase(Locale.US)}…",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colors.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            runCatching {
-                                context.startActivity(Intent.createChooser(shareIntent, "Share tracks"))
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
+                                cursorBrush = SolidColor(colors.accent),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("section_search_input")
+                            )
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    if (query.isNotEmpty()) query = "" else searchOpen = false
+                                }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cd_clear_search),
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            VesperFloatingReveal(visible = chromeVisible) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    if (isSelectionMode) {
+                        VesperFloatingCircleButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cd_back),
+                            onClick = {
+                                isSelectionMode = false
+                                selectedUris = emptySet()
+                            },
+                            testTag = "library_section_back"
+                        )
+                        VesperFloatingCircleButton(
+                            icon = Icons.Rounded.SelectAll,
+                            contentDescription = stringResource(R.string.library_multiselect_select_all),
+                            tint = colors.accent,
+                            onClick = {
+                                selectedUris = if (selectedUris.size == filteredTracks.size) {
+                                    emptySet()
+                                } else {
+                                    filteredTracks.map { it.uriString }.toSet()
+                                }
+                            },
+                            testTag = "library_multiselect_select_all"
+                        )
+                    } else {
+                        VesperFloatingBackButton(
+                            onClick = onBack,
+                            testTag = "library_section_back"
+                        )
+                        VesperFloatingCapsuleBar {
+                            if (supportsMultiSelect && filteredTracks.isNotEmpty()) {
+                                VesperFloatingCapsuleIconButton(
+                                    icon = Icons.Rounded.Checklist,
+                                    contentDescription = "Select tracks",
+                                    onClick = {
+                                        isSelectionMode = true
+                                        selectedUris = emptySet()
+                                    },
+                                    testTag = "library_songs_multiselect_toggle"
+                                )
                             }
-                        },
-                        modifier = Modifier.testTag("batch_action_share")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Share,
-                            contentDescription = "Share selected",
-                            tint = if (selectedTracks.isNotEmpty()) colors.textPrimary else colors.textMuted
-                        )
-                    }
-                    IconButton(
-                        enabled = selectedList.isNotEmpty(),
-                        onClick = {
-                            onBatchMoveToVault(selectedList)
-                            isSelectionMode = false
-                            selectedUris = emptySet()
-                        },
-                        modifier = Modifier.testTag("batch_action_vault")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = stringResource(R.string.action_move_to_vault),
-                            tint = if (selectedList.isNotEmpty()) colors.textPrimary else colors.textMuted
-                        )
-                    }
-                    IconButton(
-                        enabled = selectedList.isNotEmpty(),
-                        onClick = { showBatchDeleteConfirm = true },
-                        modifier = Modifier.testTag("batch_action_delete")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Remove selected",
-                            tint = if (selectedList.isNotEmpty()) colors.error else colors.textMuted
-                        )
+                            VesperFloatingCapsuleIconButton(
+                                icon = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                                contentDescription = stringResource(R.string.cd_search_library),
+                                active = searchOpen,
+                                onClick = {
+                                    searchOpen = !searchOpen
+                                    if (!searchOpen) query = ""
+                                },
+                                testTag = "section_search_button"
+                            )
+                            if (supportsSort) {
+                                VesperFloatingCapsuleIconButton(
+                                    icon = Icons.AutoMirrored.Rounded.Sort,
+                                    contentDescription = "Sort",
+                                    active = sortOrder != LibrarySortOrder.NAME_ASC,
+                                    onClick = { showSortSheet = true },
+                                    testTag = "section_sort_button"
+                                )
+                            }
+                            if (supportsGridToggle) {
+                                VesperFloatingCapsuleIconButton(
+                                    icon = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                                    contentDescription = if (isGridView) "List view" else "Grid view",
+                                    onClick = { isGridView = !isGridView },
+                                    testTag = "section_view_toggle_button"
+                                )
+                            }
+                            if (section == MusicLibrarySection.HISTORY && recentMedia.isNotEmpty()) {
+                                VesperFloatingCapsuleIconButton(
+                                    icon = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Clear History",
+                                    tint = colors.error,
+                                    onClick = { showClearHistoryConfirm = true },
+                                    testTag = "section_clear_history_button"
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
-
-        VesperFloatingGlassHeader(
-            title = if (isSelectionMode) {
-                stringResource(R.string.library_multiselect_selected_format, selectedUris.size)
-            } else {
-                stringResource(titleRes)
-            },
-            isScrolled = isScrolled,
-            leadingIsIconButton = true,
-            leading = {
-                IconButton(
-                    onClick = {
-                        if (isSelectionMode) {
-                            isSelectionMode = false
-                            selectedUris = emptySet()
-                        } else {
-                            onBack()
-                        }
-                    },
-                    modifier = Modifier.testTag("library_section_back")
-                ) {
-                    Icon(
-                        imageVector = if (isSelectionMode) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = colors.textPrimary
-                    )
-                }
-            },
-            actions = {
-                if (isSelectionMode) {
-                    IconButton(
-                        onClick = {
-                            selectedUris = if (selectedUris.size == filteredTracks.size) {
-                                emptySet()
-                            } else {
-                                filteredTracks.map { it.uriString }.toSet()
-                            }
-                        },
-                        modifier = Modifier.testTag("library_multiselect_select_all")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SelectAll,
-                            contentDescription = stringResource(R.string.library_multiselect_select_all),
-                            tint = colors.accent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                } else {
-                    if (supportsMultiSelect && filteredTracks.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                isSelectionMode = true
-                                selectedUris = emptySet()
-                            },
-                            modifier = Modifier.testTag("library_songs_multiselect_toggle")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Checklist,
-                                contentDescription = "Select tracks",
-                                tint = colors.textPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = {
-                            searchOpen = !searchOpen
-                            if (!searchOpen) query = ""
-                        },
-                        modifier = Modifier.testTag("section_search_button")
-                    ) {
-                        Icon(
-                            imageVector = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
-                            contentDescription = stringResource(R.string.cd_search_library),
-                            tint = if (searchOpen) colors.accent else colors.textPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    if (supportsSort) {
-                        IconButton(
-                            onClick = { showSortSheet = true },
-                            modifier = Modifier.testTag("section_sort_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Sort,
-                                contentDescription = "Sort",
-                                tint = if (sortOrder != LibrarySortOrder.NAME_ASC) colors.accent else colors.textPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                    if (supportsGridToggle) {
-                        IconButton(
-                            onClick = { isGridView = !isGridView },
-                            modifier = Modifier.testTag("section_view_toggle_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                                contentDescription = if (isGridView) "List view" else "Grid view",
-                                tint = colors.textPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
-            },
-            isExpanded = searchOpen && !isSelectionMode,
-            expandedContent = {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text("Filter ${stringResource(titleRes).lowercase(Locale.US)}…") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("section_search_input")
-                )
-            },
-            headerTestTag = "library_section_header",
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
     }
 
     if (showSortSheet) {
@@ -1326,53 +1447,93 @@ fun MusicLibrarySectionScreen(
 
     if (showBatchDeleteConfirm) {
         val urisToDelete = selectedUris.toList()
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { showBatchDeleteConfirm = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = colors.panel,
-            modifier = Modifier.testTag("library_multiselect_delete_dialog"),
-            title = { Text(stringResource(R.string.library_multiselect_delete_title), color = colors.textPrimary) },
-            text = { Text(stringResource(R.string.library_multiselect_delete_body, urisToDelete.size), color = colors.textSecondary) },
-            confirmButton = {
-                TextButton(
+            contentColor = colors.textPrimary,
+            modifier = Modifier.testTag("library_multiselect_delete_dialog")
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = spacing.screenMargin, vertical = 12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.library_multiselect_delete_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = stringResource(R.string.library_multiselect_delete_body, urisToDelete.size),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary
+                )
+                VesperBottomSheetActionRow(
+                    icon = Icons.Rounded.DeleteOutline,
+                    label = stringResource(R.string.action_remove),
+                    destructive = true,
                     onClick = {
                         onBatchRemoveTracks(urisToDelete)
                         showBatchDeleteConfirm = false
                         isSelectionMode = false
                         selectedUris = emptySet()
                     },
-                    modifier = Modifier.testTag("library_multiselect_delete_confirm")
-                ) {
-                    Text(stringResource(R.string.action_remove), color = colors.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBatchDeleteConfirm = false }) {
-                    Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
-                }
+                    testTag = "library_multiselect_delete_confirm"
+                )
+                VesperBottomSheetActionRow(
+                    icon = Icons.Rounded.Close,
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { showBatchDeleteConfirm = false }
+                )
             }
-        )
+        }
     }
 
     if (showClearHistoryConfirm) {
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { showClearHistoryConfirm = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = colors.panel,
-            title = { Text("Clear Listening History?", color = colors.textPrimary) },
-            text = { Text("This clears your recently played history inside Vesper.", color = colors.textSecondary) },
-            confirmButton = {
-                TextButton(onClick = {
-                    onClearHistory()
-                    showClearHistoryConfirm = false
-                }) {
-                    Text("Clear", color = colors.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearHistoryConfirm = false }) {
-                    Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
-                }
+            contentColor = colors.textPrimary
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = spacing.screenMargin, vertical = 12.dp)
+            ) {
+                Text(
+                    text = "Clear Listening History?",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = "This clears your recently played history inside Vesper.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary
+                )
+                VesperBottomSheetActionRow(
+                    icon = Icons.Rounded.DeleteOutline,
+                    label = "Clear History",
+                    destructive = true,
+                    onClick = {
+                        onClearHistory()
+                        showClearHistoryConfirm = false
+                    }
+                )
+                VesperBottomSheetActionRow(
+                    icon = Icons.Rounded.Close,
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { showClearHistoryConfirm = false }
+                )
             }
-        )
+        }
     }
 }
 
@@ -1426,10 +1587,12 @@ internal fun AlbumGridCard(
     modifier: Modifier = Modifier
 ) {
     val colors = VesperTheme.colors
+    // Main card: only bottom corners sharp (0.dp); inner AlbumArtworkTile corner radius & border unchanged.
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(vesperMediaCardShape(14.dp))
             .clickable(onClick = onClick)
+            .padding(bottom = 4.dp)
             .testTag("album_card_${album.id}")
     ) {
         AlbumArtworkTile(
@@ -1443,15 +1606,18 @@ internal fun AlbumGridCard(
             text = album.title,
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
             color = colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
         )
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = album.artistName,
             style = MaterialTheme.typography.bodySmall,
             color = colors.textSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -1459,10 +1625,12 @@ internal fun AlbumGridCard(
 @Composable
 private fun CreatePlaylistGridTile(onClick: () -> Unit) {
     val colors = VesperTheme.colors
+    // Main card: only bottom corners sharp (0.dp); inner artwork box radius & border unchanged.
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(vesperMediaCardShape(14.dp))
             .clickable(onClick = onClick)
+            .padding(bottom = 4.dp)
             .testTag("create_playlist_card")
     ) {
         Box(
@@ -1486,13 +1654,18 @@ private fun CreatePlaylistGridTile(onClick: () -> Unit) {
             text = stringResource(R.string.action_new_playlist),
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
             color = colors.accent,
-            maxLines = 1
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
         )
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = "Custom collection",
             style = MaterialTheme.typography.bodySmall,
             color = colors.textSecondary,
-            maxLines = 1
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -1504,10 +1677,12 @@ internal fun PlaylistGridCard(
     modifier: Modifier = Modifier
 ) {
     val colors = VesperTheme.colors
+    // Main card: only bottom corners sharp (0.dp); inner PlaylistCollageArtwork radius & border unchanged.
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(vesperMediaCardShape(14.dp))
             .clickable(onClick = onClick)
+            .padding(bottom = 4.dp)
             .testTag("playlist_card_${playlist.id}")
     ) {
         Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
@@ -1540,14 +1715,18 @@ internal fun PlaylistGridCard(
             text = playlist.name,
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
             color = colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
         )
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = "${playlist.trackCount} songs",
             style = MaterialTheme.typography.bodySmall,
             color = colors.textSecondary,
-            maxLines = 1
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

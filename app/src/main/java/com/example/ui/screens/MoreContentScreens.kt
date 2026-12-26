@@ -23,13 +23,11 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
@@ -46,23 +44,23 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,9 +82,17 @@ import com.example.data.PodcastShowEntity
 import com.example.data.RadioStationEntity
 import com.example.data.Track
 import com.example.ui.components.MusicArtworkBox
+import com.example.ui.components.SheetDragHandle
+import com.example.ui.components.VesperBottomFloatingBar
+import com.example.ui.components.VesperBottomSheetActionRow
 import com.example.ui.components.VesperEmptyStateView
-import com.example.ui.components.VesperFloatingGlassHeader
+import com.example.ui.components.VesperFloatingCapsuleBar
+import com.example.ui.components.VesperFloatingCapsuleIconButton
+import com.example.ui.components.VesperFloatingCircleButton
+import com.example.ui.components.VesperTopTitleHeader
 import com.example.ui.components.formatTrackTime
+import com.example.ui.components.rememberFloatingChromeVisible
+import com.example.ui.components.vesperShellBottomOffset
 import com.example.ui.theme.VesperTheme
 
 // =================================================================================================
@@ -117,19 +123,12 @@ fun PodcastsHubScreen(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val listState = rememberLazyListState()
-    val isScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 12 }
-    }
+    val chromeVisible = rememberFloatingChromeVisible(listState)
     var showSubscribeDialog by rememberSaveable { mutableStateOf(false) }
 
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomPad = when {
-        hasLeftSidebar && hasMiniPlayer -> 112.dp + navBottom
-        hasLeftSidebar -> spacing.xl + navBottom
-        hasMiniPlayer -> 184.dp + navBottom
-        else -> 108.dp + navBottom
-    }
+    val shellOffset = vesperShellBottomOffset(hasLeftSidebar = hasLeftSidebar, hasMiniPlayer = hasMiniPlayer)
+    val bottomPad = navBottom + shellOffset + 84.dp
 
     Box(
         modifier = modifier
@@ -139,10 +138,17 @@ fun PodcastsHubScreen(
     ) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(top = statusTop + 76.dp, bottom = bottomPad),
+            contentPadding = PaddingValues(bottom = bottomPad),
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize()
         ) {
+            item(key = "podcasts_title_header") {
+                VesperTopTitleHeader(
+                    title = stringResource(R.string.more_content_podcasts),
+                    maxWidth = 1040.dp,
+                    headerTestTag = "podcasts_header"
+                )
+            }
             if (isOffline) {
                 item(key = "podcasts_offline") {
                     OfflineNoticeBanner(
@@ -304,36 +310,21 @@ fun PodcastsHubScreen(
             }
         }
 
-        VesperFloatingGlassHeader(
-            title = stringResource(R.string.more_content_podcasts),
-            isScrolled = isScrolled,
-            leadingIsIconButton = true,
-            leading = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("podcasts_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = colors.textPrimary
-                    )
-                }
-            },
-            actions = {
-                IconButton(
+        VesperBottomFloatingBar(
+            visible = chromeVisible,
+            bottomExtraPadding = shellOffset,
+            onBack = onBack,
+            backTestTag = "podcasts_back_button",
+            trailing = {
+                VesperFloatingCircleButton(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.podcasts_subscribe_cta),
+                    tint = colors.accent,
                     onClick = { showSubscribeDialog = true },
-                    modifier = Modifier.testTag("podcasts_add_feed_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = stringResource(R.string.podcasts_subscribe_cta),
-                        tint = colors.accent
-                    )
-                }
+                    testTag = "podcasts_add_feed_button"
+                )
             },
-            headerTestTag = "podcasts_header",
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 
@@ -348,6 +339,7 @@ fun PodcastsHubScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PodcastShowDetailScreen(
     show: PodcastShowEntity?,
@@ -369,19 +361,13 @@ fun PodcastShowDetailScreen(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val listState = rememberLazyListState()
-    val isScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 12 }
-    }
+    val chromeVisible = rememberFloatingChromeVisible(listState)
     var showUnsubscribeConfirm by remember { mutableStateOf(false) }
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomPad = when {
-        hasLeftSidebar && hasMiniPlayer -> 112.dp + navBottom
-        hasLeftSidebar -> spacing.xl + navBottom
-        hasMiniPlayer -> 184.dp + navBottom
-        else -> 108.dp + navBottom
-    }
+    val shellOffset = vesperShellBottomOffset(hasLeftSidebar = hasLeftSidebar, hasMiniPlayer = hasMiniPlayer)
+    val bottomPad = navBottom + shellOffset + 84.dp
 
     Box(
         modifier = modifier
@@ -407,7 +393,7 @@ fun PodcastShowDetailScreen(
         } else {
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(top = statusTop + 76.dp, bottom = bottomPad),
+                contentPadding = PaddingValues(top = statusTop + 16.dp, bottom = bottomPad),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -481,79 +467,95 @@ fun PodcastShowDetailScreen(
             }
         }
 
-        VesperFloatingGlassHeader(
-            title = show?.title ?: stringResource(R.string.more_content_podcasts),
-            isScrolled = isScrolled,
-            leadingIsIconButton = true,
-            leading = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("podcast_show_back")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = colors.textPrimary
-                    )
-                }
-            },
-            actions = {
-                if (show != null) {
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier.testTag("podcast_refresh_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
+        VesperBottomFloatingBar(
+            visible = chromeVisible,
+            bottomExtraPadding = shellOffset,
+            onBack = onBack,
+            backTestTag = "podcast_show_back",
+            trailing = if (show != null) {
+                {
+                    VesperFloatingCapsuleBar {
+                        VesperFloatingCapsuleIconButton(
+                            icon = Icons.Rounded.Refresh,
                             contentDescription = "Refresh feed",
-                            tint = colors.textPrimary
+                            onClick = onRefresh,
+                            testTag = "podcast_refresh_button"
                         )
-                    }
-                    IconButton(
-                        onClick = { showUnsubscribeConfirm = true },
-                        modifier = Modifier.testTag("podcast_unsubscribe_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
+                        VesperFloatingCapsuleIconButton(
+                            icon = Icons.Rounded.DeleteOutline,
                             contentDescription = "Unsubscribe",
-                            tint = colors.textSecondary
+                            tint = colors.error,
+                            onClick = { showUnsubscribeConfirm = true },
+                            testTag = "podcast_unsubscribe_button"
                         )
                     }
                 }
+            } else {
+                null
             },
-            headerTestTag = "podcast_show_header",
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 
     if (showUnsubscribeConfirm && show != null) {
-        AlertDialog(
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
             onDismissRequest = { showUnsubscribeConfirm = false },
+            sheetState = sheetState,
             containerColor = colors.panel,
-            title = { Text("Unsubscribe from Podcast", color = colors.textPrimary) },
-            text = {
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = { SheetDragHandle() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.lg)
+                    .padding(bottom = spacing.xl),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(
-                    "Remove \"${show.title}\" and any offline downloaded episodes?",
+                    text = "Unsubscribe from Podcast",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = "Remove \"${show.title}\" and any offline downloaded episodes?",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showUnsubscribeConfirm = false
-                        onUnsubscribe()
-                    },
-                    modifier = Modifier.testTag("confirm_unsubscribe_podcast")
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Unsubscribe", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showUnsubscribeConfirm = false }) {
-                    Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                    TextButton(
+                        onClick = { showUnsubscribeConfirm = false },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                    }
+                    Button(
+                        onClick = {
+                            showUnsubscribeConfirm = false
+                            onUnsubscribe()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.error,
+                            contentColor = colors.onAccent
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("confirm_unsubscribe_podcast")
+                    ) {
+                        Text("Unsubscribe")
+                    }
                 }
             }
-        )
+        }
     }
 }
 
@@ -675,63 +677,89 @@ private fun PodcastEpisodeRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SubscribeRssFeedDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
     val colors = VesperTheme.colors
+    val spacing = VesperTheme.spacing
     var url by remember { mutableStateOf("") }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = colors.panel,
-        title = {
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { SheetDragHandle() }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.lg)
+                .padding(bottom = spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Text(
                 text = stringResource(R.string.podcasts_subscribe_cta),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = colors.textPrimary
             )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Paste any public RSS or Atom podcast feed URL.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("RSS Feed URL") },
-                    placeholder = { Text("https://example.com/feed.xml") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("rss_url_input")
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(url.trim()) },
-                enabled = url.trim().startsWith("http"),
-                modifier = Modifier.testTag("rss_subscribe_confirm")
+            Text(
+                text = "Paste any public RSS or Atom podcast feed URL.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary
+            )
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text("RSS Feed URL") },
+                placeholder = { Text("https://example.com/feed.xml") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("rss_url_input")
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Subscribe", color = colors.accent)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                }
+                Button(
+                    onClick = { onConfirm(url.trim()) },
+                    enabled = url.trim().startsWith("http"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("rss_subscribe_confirm")
+                ) {
+                    Text("Subscribe")
+                }
             }
         }
-    )
+    }
 }
 
 // =================================================================================================
 // 2. INTERNET RADIO SCREEN
 // =================================================================================================
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InternetRadioScreen(
     stations: List<RadioStationEntity>,
@@ -751,10 +779,9 @@ fun InternetRadioScreen(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val listState = rememberLazyListState()
-    val isScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 12 }
-    }
+    val chromeVisible = rememberFloatingChromeVisible(listState)
     var selectedFilter by rememberSaveable { mutableStateOf("All") }
+    var showFilterSheet by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
 
     val filteredStations = remember(stations, selectedFilter) {
@@ -765,14 +792,9 @@ fun InternetRadioScreen(
         }
     }
 
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomPad = when {
-        hasLeftSidebar && hasMiniPlayer -> 112.dp + navBottom
-        hasLeftSidebar -> spacing.xl + navBottom
-        hasMiniPlayer -> 184.dp + navBottom
-        else -> 108.dp + navBottom
-    }
+    val shellOffset = vesperShellBottomOffset(hasLeftSidebar = hasLeftSidebar, hasMiniPlayer = hasMiniPlayer)
+    val bottomPad = navBottom + shellOffset + 84.dp
 
     Box(
         modifier = modifier
@@ -782,10 +804,19 @@ fun InternetRadioScreen(
     ) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(top = statusTop + 76.dp, bottom = bottomPad),
+            contentPadding = PaddingValues(bottom = bottomPad),
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize()
         ) {
+            item(key = "radio_title_header") {
+                VesperTopTitleHeader(
+                    title = stringResource(R.string.more_content_radio),
+                    subtitle = if (selectedFilter == "All") null else "Filter: $selectedFilter",
+                    maxWidth = 1040.dp,
+                    headerTestTag = "radio_header"
+                )
+            }
+
             if (isOffline) {
                 item(key = "radio_offline") {
                     OfflineNoticeBanner(
@@ -807,33 +838,6 @@ fun InternetRadioScreen(
                             .widthIn(max = 1040.dp)
                             .padding(horizontal = spacing.screenMargin, vertical = 6.dp)
                     )
-                }
-            }
-
-            item(key = "radio_filters") {
-                val filterOptions = listOf("All", "Favorites", "Ambient", "Indie", "Custom")
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = spacing.screenMargin),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 1040.dp)
-                        .padding(bottom = 12.dp)
-                ) {
-                    items(filterOptions, key = { it }) { filter ->
-                        FilterChip(
-                            selected = selectedFilter == filter,
-                            onClick = { selectedFilter = filter },
-                            label = { Text(filter) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = colors.accentContainer,
-                                selectedLabelColor = colors.accent,
-                                containerColor = colors.panel,
-                                labelColor = colors.textSecondary
-                            ),
-                            modifier = Modifier.testTag("radio_filter_$filter")
-                        )
-                    }
                 }
             }
 
@@ -935,37 +939,70 @@ fun InternetRadioScreen(
             }
         }
 
-        VesperFloatingGlassHeader(
-            title = stringResource(R.string.more_content_radio),
-            isScrolled = isScrolled,
-            leadingIsIconButton = true,
-            leading = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("radio_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = colors.textPrimary
+        VesperBottomFloatingBar(
+            visible = chromeVisible,
+            bottomExtraPadding = shellOffset,
+            onBack = onBack,
+            backTestTag = "radio_back_button",
+            trailing = {
+                VesperFloatingCapsuleBar {
+                    VesperFloatingCapsuleIconButton(
+                        icon = Icons.Rounded.Tune,
+                        contentDescription = "Filter stations",
+                        tint = if (selectedFilter != "All") colors.accent else colors.textPrimary,
+                        onClick = { showFilterSheet = true },
+                        testTag = "radio_filter_button"
                     )
-                }
-            },
-            actions = {
-                IconButton(
-                    onClick = { showAddDialog = true },
-                    modifier = Modifier.testTag("radio_add_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
+                    VesperFloatingCapsuleIconButton(
+                        icon = Icons.Rounded.Add,
                         contentDescription = stringResource(R.string.radio_add_station),
-                        tint = colors.accent
+                        tint = colors.accent,
+                        onClick = { showAddDialog = true },
+                        testTag = "radio_add_button"
                     )
                 }
             },
-            headerTestTag = "radio_header",
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier.align(Alignment.BottomCenter)
         )
+    }
+
+    if (showFilterSheet) {
+        val filterSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val filterOptions = listOf("All", "Favorites", "Ambient", "Indie", "Custom")
+        ModalBottomSheet(
+            onDismissRequest = { showFilterSheet = false },
+            sheetState = filterSheetState,
+            containerColor = colors.panel,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = { SheetDragHandle() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.lg)
+                    .padding(bottom = spacing.xl)
+                    .testTag("radio_filter_sheet")
+            ) {
+                Text(
+                    text = "Filter Stations",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = colors.textPrimary,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+                filterOptions.forEach { filter ->
+                    VesperBottomSheetActionRow(
+                        icon = if (filter == "Favorites") Icons.Rounded.Favorite else Icons.Rounded.Radio,
+                        label = filter,
+                        selected = selectedFilter == filter,
+                        onClick = {
+                            selectedFilter = filter
+                            showFilterSheet = false
+                        },
+                        testTag = "radio_filter_$filter"
+                    )
+                }
+            }
+        }
     }
 
     if (showAddDialog) {
@@ -979,73 +1016,104 @@ fun InternetRadioScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddRadioStationDialog(
     onDismiss: () -> Unit,
     onConfirm: (name: String, url: String, genre: String) -> Unit
 ) {
     val colors = VesperTheme.colors
+    val spacing = VesperTheme.spacing
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var genre by remember { mutableStateOf("Live Radio") }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = colors.panel,
-        title = { Text(stringResource(R.string.radio_add_station), color = colors.textPrimary) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Station Name") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("radio_name_input")
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("Stream URL") },
-                    placeholder = { Text("https://stream.example.com/live.mp3") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("radio_url_input")
-                )
-                OutlinedTextField(
-                    value = genre,
-                    onValueChange = { genre = it },
-                    label = { Text("Genre") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("radio_genre_input")
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(name.trim(), url.trim(), genre.trim()) },
-                enabled = name.isNotBlank() && url.trim().startsWith("http"),
-                modifier = Modifier.testTag("radio_add_confirm")
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { SheetDragHandle() }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.lg)
+                .padding(bottom = spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.radio_add_station),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = colors.textPrimary
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Station Name") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("radio_name_input")
+            )
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text("Stream URL") },
+                placeholder = { Text("https://stream.example.com/live.mp3") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("radio_url_input")
+            )
+            OutlinedTextField(
+                value = genre,
+                onValueChange = { genre = it },
+                label = { Text("Genre") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("radio_genre_input")
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Add", color = colors.accent)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                }
+                Button(
+                    onClick = { onConfirm(name.trim(), url.trim(), genre.trim()) },
+                    enabled = name.isNotBlank() && url.trim().startsWith("http"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("radio_add_confirm")
+                ) {
+                    Text("Add")
+                }
             }
         }
-    )
+    }
 }
 
 // =================================================================================================
 // 3. AUDIOBOOKS HUB & CHAPTERS / BOOKMARKS DETAIL
 // =================================================================================================
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudiobooksHubScreen(
     tracks: List<Track>,
@@ -1061,23 +1129,17 @@ fun AudiobooksHubScreen(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val listState = rememberLazyListState()
-    val isScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 12 }
-    }
+    val chromeVisible = rememberFloatingChromeVisible(listState)
     var showAllAudio by rememberSaveable { mutableStateOf(false) }
+    var showModeSheet by rememberSaveable { mutableStateOf(false) }
 
     val detectedBooks = remember(tracks) { MoreContentRepository.detectAudiobooks(tracks) }
     val displayed = if (showAllAudio) tracks else detectedBooks
     val bookmarkCountByUri = remember(bookmarks) { bookmarks.groupingBy { it.trackUri }.eachCount() }
 
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomPad = when {
-        hasLeftSidebar && hasMiniPlayer -> 112.dp + navBottom
-        hasLeftSidebar -> spacing.xl + navBottom
-        hasMiniPlayer -> 184.dp + navBottom
-        else -> 108.dp + navBottom
-    }
+    val shellOffset = vesperShellBottomOffset(hasLeftSidebar = hasLeftSidebar, hasMiniPlayer = hasMiniPlayer)
+    val bottomPad = navBottom + shellOffset + 84.dp
 
     Box(
         modifier = modifier
@@ -1087,42 +1149,17 @@ fun AudiobooksHubScreen(
     ) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(top = statusTop + 76.dp, bottom = bottomPad),
+            contentPadding = PaddingValues(bottom = bottomPad),
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize()
         ) {
-            if (tracks.isNotEmpty()) {
-                item(key = "audiobooks_mode_chips") {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 1040.dp)
-                            .padding(horizontal = spacing.screenMargin, vertical = 6.dp)
-                    ) {
-                        FilterChip(
-                            selected = !showAllAudio,
-                            onClick = { showAllAudio = false },
-                            label = { Text("Audiobooks (${detectedBooks.size})") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = colors.accentContainer,
-                                selectedLabelColor = colors.accent,
-                                containerColor = colors.panel
-                            )
-                        )
-                        FilterChip(
-                            selected = showAllAudio,
-                            onClick = { showAllAudio = true },
-                            label = { Text("All Audio (${tracks.size})") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = colors.accentContainer,
-                                selectedLabelColor = colors.accent,
-                                containerColor = colors.panel
-                            ),
-                            modifier = Modifier.testTag("audiobooks_show_all_chip")
-                        )
-                    }
-                }
+            item(key = "audiobooks_title_header") {
+                VesperTopTitleHeader(
+                    title = stringResource(R.string.more_content_audiobooks),
+                    subtitle = if (showAllAudio) "All Audio (${tracks.size})" else "Audiobooks (${detectedBooks.size})",
+                    maxWidth = 1040.dp,
+                    headerTestTag = "audiobooks_header"
+                )
             }
 
             if (displayed.isEmpty()) {
@@ -1213,25 +1250,72 @@ fun AudiobooksHubScreen(
             }
         }
 
-        VesperFloatingGlassHeader(
-            title = stringResource(R.string.more_content_audiobooks),
-            isScrolled = isScrolled,
-            leadingIsIconButton = true,
-            leading = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("audiobooks_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = colors.textPrimary
+        VesperBottomFloatingBar(
+            visible = chromeVisible,
+            bottomExtraPadding = shellOffset,
+            onBack = onBack,
+            backTestTag = "audiobooks_back_button",
+            trailing = if (tracks.isNotEmpty()) {
+                {
+                    VesperFloatingCircleButton(
+                        icon = Icons.Rounded.Tune,
+                        contentDescription = "Filter audiobooks",
+                        tint = if (showAllAudio) colors.accent else colors.textPrimary,
+                        onClick = { showModeSheet = true },
+                        testTag = "audiobooks_filter_button"
                     )
                 }
+            } else {
+                null
             },
-            headerTestTag = "audiobooks_header",
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier.align(Alignment.BottomCenter)
         )
+    }
+
+    if (showModeSheet) {
+        val modeSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showModeSheet = false },
+            sheetState = modeSheetState,
+            containerColor = colors.panel,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = { SheetDragHandle() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.lg)
+                    .padding(bottom = spacing.xl)
+                    .testTag("audiobooks_mode_sheet")
+            ) {
+                Text(
+                    text = "Show",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = colors.textPrimary,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+                VesperBottomSheetActionRow(
+                    icon = Icons.AutoMirrored.Rounded.MenuBook,
+                    label = "Audiobooks (${detectedBooks.size})",
+                    selected = !showAllAudio,
+                    onClick = {
+                        showAllAudio = false
+                        showModeSheet = false
+                    },
+                    testTag = "audiobooks_detected_option"
+                )
+                VesperBottomSheetActionRow(
+                    icon = Icons.Rounded.PlayArrow,
+                    label = "All Audio (${tracks.size})",
+                    selected = showAllAudio,
+                    onClick = {
+                        showAllAudio = true
+                        showModeSheet = false
+                    },
+                    testTag = "audiobooks_show_all_chip"
+                )
+            }
+        }
     }
 }
 
@@ -1253,9 +1337,7 @@ fun AudiobookDetailScreen(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val listState = rememberLazyListState()
-    val isScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 12 }
-    }
+    val chromeVisible = rememberFloatingChromeVisible(listState)
     var showBookmarkDialog by rememberSaveable { mutableStateOf(false) }
 
     val chapters = remember(track?.durationMs) {
@@ -1264,12 +1346,8 @@ fun AudiobookDetailScreen(
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomPad = when {
-        hasLeftSidebar && hasMiniPlayer -> 112.dp + navBottom
-        hasLeftSidebar -> spacing.xl + navBottom
-        hasMiniPlayer -> 184.dp + navBottom
-        else -> 108.dp + navBottom
-    }
+    val shellOffset = vesperShellBottomOffset(hasLeftSidebar = hasLeftSidebar, hasMiniPlayer = hasMiniPlayer)
+    val bottomPad = navBottom + shellOffset + 84.dp
 
     Box(
         modifier = modifier
@@ -1295,7 +1373,7 @@ fun AudiobookDetailScreen(
         } else {
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(top = statusTop + 76.dp, bottom = bottomPad),
+                contentPadding = PaddingValues(top = statusTop + 20.dp, bottom = bottomPad),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .fillMaxSize()
@@ -1331,42 +1409,22 @@ fun AudiobookDetailScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textSecondary
                         )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        Button(
+                            onClick = { onPlayAtPosition(track, 0L) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accent,
+                                contentColor = colors.onAccent
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 360.dp)
+                                .heightIn(min = 48.dp)
+                                .testTag("audiobook_play_start")
                         ) {
-                            Button(
-                                onClick = { onPlayAtPosition(track, 0L) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.accent,
-                                    contentColor = colors.onAccent
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("audiobook_play_start")
-                            ) {
-                                Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(19.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.action_play))
-                            }
-                            Button(
-                                onClick = { showBookmarkDialog = true },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.panelElevated,
-                                    contentColor = colors.textPrimary
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("audiobook_add_bookmark_button")
-                            ) {
-                                Icon(Icons.Rounded.BookmarkAdd, null, tint = colors.accent, modifier = Modifier.size(19.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Bookmark")
-                            }
+                            Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(19.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.action_play))
                         }
                     }
                     Spacer(modifier = Modifier.height(22.dp))
@@ -1503,24 +1561,25 @@ fun AudiobookDetailScreen(
             }
         }
 
-        VesperFloatingGlassHeader(
-            title = track?.title ?: stringResource(R.string.more_content_audiobooks),
-            isScrolled = isScrolled,
-            leadingIsIconButton = true,
-            leading = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("audiobook_detail_back")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = colors.textPrimary
+        VesperBottomFloatingBar(
+            visible = chromeVisible,
+            bottomExtraPadding = shellOffset,
+            onBack = onBack,
+            backTestTag = "audiobook_detail_back",
+            trailing = if (track != null) {
+                {
+                    VesperFloatingCircleButton(
+                        icon = Icons.Rounded.BookmarkAdd,
+                        contentDescription = "Add Bookmark",
+                        tint = colors.accent,
+                        onClick = { showBookmarkDialog = true },
+                        testTag = "audiobook_add_bookmark_button"
                     )
                 }
+            } else {
+                null
             },
-            headerTestTag = "audiobook_detail_header",
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 
@@ -1538,6 +1597,7 @@ fun AudiobookDetailScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddAudiobookBookmarkDialog(
     initialPositionMs: Long,
@@ -1546,63 +1606,92 @@ private fun AddAudiobookBookmarkDialog(
     onConfirm: (positionMs: Long, label: String, note: String) -> Unit
 ) {
     val colors = VesperTheme.colors
+    val spacing = VesperTheme.spacing
     var label by remember { mutableStateOf("Bookmark") }
     var note by remember { mutableStateOf("") }
     var minutesText by remember { mutableStateOf(((initialPositionMs / 60_000L)).toString()) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = colors.panel,
-        title = { Text("Add Bookmark", color = colors.textPrimary) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = { Text("Label") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("bookmark_label_input")
-                )
-                OutlinedTextField(
-                    value = minutesText,
-                    onValueChange = { raw -> minutesText = raw.filter { it.isDigit() } },
-                    label = { Text("Minute mark") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("bookmark_minute_input")
-                )
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Note (optional)") },
-                    maxLines = 2,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("bookmark_note_input")
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val mins = minutesText.toLongOrNull() ?: 0L
-                    val targetMs = (mins * 60_000L).coerceIn(0L, maxDurationMs.coerceAtLeast(mins * 60_000L))
-                    onConfirm(targetMs, label.trim().ifBlank { "Bookmark" }, note.trim())
-                },
-                modifier = Modifier.testTag("bookmark_save_button")
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { SheetDragHandle() }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.lg)
+                .padding(bottom = spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Add Bookmark",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = colors.textPrimary
+            )
+            OutlinedTextField(
+                value = label,
+                onValueChange = { label = it },
+                label = { Text("Label") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("bookmark_label_input")
+            )
+            OutlinedTextField(
+                value = minutesText,
+                onValueChange = { raw -> minutesText = raw.filter { it.isDigit() } },
+                label = { Text("Minute mark") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("bookmark_minute_input")
+            )
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("Note (optional)") },
+                maxLines = 2,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("bookmark_note_input")
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Save", color = colors.accent)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                }
+                Button(
+                    onClick = {
+                        val mins = minutesText.toLongOrNull() ?: 0L
+                        val targetMs = (mins * 60_000L).coerceIn(0L, maxDurationMs.coerceAtLeast(mins * 60_000L))
+                        onConfirm(targetMs, label.trim().ifBlank { "Bookmark" }, note.trim())
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("bookmark_save_button")
+                ) {
+                    Text("Save")
+                }
             }
         }
-    )
+    }
 }
 
 @Composable

@@ -1,15 +1,10 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,10 +27,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,17 +56,20 @@ import com.example.R
 import com.example.ui.theme.VesperMotion
 import com.example.ui.theme.VesperTheme
 
+/**
+ * Primary navigation tabs: Search is merged into Browse so there are 3 focused top-level destinations.
+ */
 enum class VesperDockTab {
     HOME,
     BROWSE,
-    LIBRARY,
-    SEARCH
+    LIBRARY
 }
 
 /**
- * Floating iOS 27 Liquid Glass bottom navigation dock for phones + detached contextual action orb.
- * Pure icon-only controls with >= 48.dp touch targets, spring-animated active capsule,
- * zero borders, and zero decorative gradients.
+ * Apple-style floating translucent bottom navigation dock + detached Settings orb.
+ * - 3 focused tabs (Home, Browse, Library) inside a frosted capsule
+ * - Single detached floating circular Settings orb (eliminates repeated Settings buttons across screens)
+ * - >= 48.dp touch targets and interruptible spring animations
  */
 @Composable
 fun VesperGlassDock(
@@ -86,12 +82,10 @@ fun VesperGlassDock(
     val colors = VesperTheme.colors
     val dockShape = RoundedCornerShape(28.dp)
 
-    val (orbIcon, orbCd) = contextualOrbVisual(activeTab)
-
     Row(
         modifier = modifier
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag("vesper_glass_dock"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -99,19 +93,19 @@ fun VesperGlassDock(
         Box(
             modifier = Modifier
                 .shadow(
-                    elevation = 6.dp,
+                    elevation = 8.dp,
                     shape = dockShape,
                     ambientColor = colors.glassShadow,
                     spotColor = colors.glassShadow
                 )
                 .clip(dockShape)
-                .border(0.7.dp, colors.divider.copy(alpha = 0.30f), dockShape)
+                .border(0.75.dp, colors.divider.copy(alpha = 0.32f), dockShape)
         ) {
             VesperBackdropBlurBackground(
                 backdropState = backdropState,
                 shape = dockShape,
                 tintColor = colors.panelElevated.copy(alpha = 0.88f),
-                fallbackTintColor = colors.panelElevated.copy(alpha = 0.92f),
+                fallbackTintColor = colors.panelElevated.copy(alpha = 0.93f),
                 modifier = Modifier.matchParentSize()
             )
 
@@ -141,35 +135,23 @@ fun VesperGlassDock(
                     onClick = { onSelectTab(VesperDockTab.LIBRARY) },
                     testTag = "dock_tab_library"
                 )
-                GlassDockItem(
-                    icon = Icons.Rounded.Search,
-                    contentDescription = stringResource(R.string.dock_search),
-                    selected = activeTab == VesperDockTab.SEARCH,
-                    onClick = { onSelectTab(VesperDockTab.SEARCH) },
-                    testTag = "dock_tab_search"
-                )
             }
         }
 
-        val showOrb = activeTab == VesperDockTab.HOME
-        AnimatedVisibility(
-            visible = showOrb,
-            enter = fadeIn(tween(VesperMotion.FastDurationMs)) + scaleIn(tween(VesperMotion.FastDurationMs), initialScale = 0.86f),
-            exit = fadeOut(tween(VesperMotion.FastDurationMs)) + scaleOut(tween(VesperMotion.FastDurationMs), targetScale = 0.86f)
-        ) {
-            GlassActionOrb(
-                icon = orbIcon,
-                contentDescription = orbCd,
-                backdropState = backdropState,
-                onClick = onActionOrbClick
-            )
-        }
+        // Single detached Settings orb in thumb reach across all main tabs
+        VesperFloatingCircleButton(
+            icon = Icons.Rounded.Settings,
+            contentDescription = stringResource(R.string.cd_open_settings),
+            tint = colors.textPrimary,
+            backdropState = backdropState,
+            onClick = onActionOrbClick,
+            testTag = "dock_action_orb"
+        )
     }
 }
 
 /**
- * Adaptive left sidebar navigation for tablets and desktop viewports (>= 720.dp),
- * preserving Vesper's minimal IINA / iOS 27 Liquid Glass aesthetic.
+ * Adaptive left sidebar navigation for tablets and desktop viewports (>= 720.dp).
  */
 @Composable
 fun VesperGlassSidebar(
@@ -183,7 +165,6 @@ fun VesperGlassSidebar(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val sidebarWidth = if (expanded) 224.dp else 84.dp
-    val (orbIcon, orbCd) = contextualOrbVisual(activeTab)
 
     Column(
         modifier = modifier
@@ -243,53 +224,18 @@ fun VesperGlassSidebar(
                 onClick = { onSelectTab(VesperDockTab.LIBRARY) },
                 testTag = "dock_tab_library"
             )
-            SidebarNavItem(
-                icon = Icons.Rounded.Search,
-                label = stringResource(R.string.dock_search),
-                expanded = expanded,
-                selected = activeTab == VesperDockTab.SEARCH,
-                onClick = { onSelectTab(VesperDockTab.SEARCH) },
-                testTag = "dock_tab_search"
-            )
         }
 
         Spacer(modifier = Modifier.weight(1f))
 
-        if (onOpenSettings != null) {
-            SidebarNavItem(
-                icon = Icons.Rounded.Settings,
-                label = stringResource(R.string.dock_settings),
-                expanded = expanded,
-                selected = false,
-                onClick = onOpenSettings,
-                testTag = "sidebar_settings_button"
-            )
-            Spacer(modifier = Modifier.height(spacing.sm))
-        }
-
-        val showSidebarOrb = activeTab == VesperDockTab.HOME
-        if (showSidebarOrb) {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = if (expanded) Alignment.CenterStart else Alignment.Center
-            ) {
-                GlassActionOrb(
-                    icon = orbIcon,
-                    contentDescription = orbCd,
-                    onClick = onActionOrbClick
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun contextualOrbVisual(activeTab: VesperDockTab): Pair<ImageVector, String> {
-    return when (activeTab) {
-        VesperDockTab.HOME -> Icons.Rounded.FolderOpen to stringResource(R.string.cd_open_file)
-        VesperDockTab.BROWSE -> Icons.Rounded.FolderOpen to stringResource(R.string.cd_open_file)
-        VesperDockTab.LIBRARY -> Icons.Rounded.FolderOpen to stringResource(R.string.cd_open_file)
-        VesperDockTab.SEARCH -> Icons.Rounded.FolderOpen to stringResource(R.string.cd_open_file)
+        SidebarNavItem(
+            icon = Icons.Rounded.Settings,
+            label = stringResource(R.string.dock_settings),
+            expanded = expanded,
+            selected = false,
+            onClick = onOpenSettings ?: onActionOrbClick,
+            testTag = "sidebar_settings_button"
+        )
     }
 }
 
@@ -368,7 +314,7 @@ private fun GlassDockItem(
             else -> 1f
         },
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "dock_item_scale"
@@ -390,7 +336,7 @@ private fun GlassDockItem(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .scale(scale)
-            .width(52.dp)
+            .width(56.dp)
             .height(48.dp)
             .clip(CircleShape)
             .background(pillColor)
@@ -410,63 +356,6 @@ private fun GlassDockItem(
             imageVector = icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(22.dp)
-        )
-    }
-}
-
-@Composable
-private fun GlassActionOrb(
-    icon: ImageVector,
-    contentDescription: String,
-    backdropState: VesperBackdropState? = null,
-    onClick: () -> Unit
-) {
-    val colors = VesperTheme.colors
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.90f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "orb_scale"
-    )
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .scale(scale)
-            .size(56.dp)
-            .shadow(
-                elevation = 6.dp,
-                shape = CircleShape,
-                ambientColor = colors.glassShadow,
-                spotColor = colors.glassShadow
-            )
-            .clip(CircleShape)
-            .border(0.7.dp, colors.divider.copy(alpha = 0.30f), CircleShape)
-            .testTag("dock_action_orb")
-            .semantics { this.contentDescription = contentDescription }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(bounded = true, color = colors.accent),
-                role = Role.Button,
-                onClick = onClick
-            )
-    ) {
-        VesperBackdropBlurBackground(
-            backdropState = backdropState,
-            shape = CircleShape,
-            tintColor = colors.panelElevated.copy(alpha = 0.88f),
-            fallbackTintColor = colors.panelElevated.copy(alpha = 0.92f),
-            modifier = Modifier.matchParentSize()
-        )
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.accent,
             modifier = Modifier.size(22.dp)
         )
     }

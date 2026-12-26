@@ -3,27 +3,33 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
@@ -31,17 +37,19 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +74,14 @@ import com.example.data.PrivateVaultSecurity
 import com.example.data.Track
 import com.example.data.TrackDuplicateGroup
 import com.example.playback.VesperShareCardGenerator
+import com.example.ui.components.SheetDragHandle
+import com.example.ui.components.VesperBottomFloatingBar
 import com.example.ui.components.VesperFilterPill
+import com.example.ui.components.VesperFloatingCapsuleBar
+import com.example.ui.components.VesperFloatingCircleButton
+import com.example.ui.components.VesperTopTitleHeader
+import com.example.ui.components.rememberFloatingChromeVisible
+import com.example.ui.components.vesperShellBottomOffset
 import com.example.ui.theme.VesperTheme
 import java.util.Calendar
 import java.util.Locale
@@ -107,6 +122,11 @@ fun ListeningStatsScreen(
         StatsPeriod.ALL -> stats.totalListenedMs
     }
 
+    val listState = rememberLazyListState()
+    val chromeVisible = rememberFloatingChromeVisible(listState)
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val shellOffset = vesperShellBottomOffset(hasLeftSidebar = hasLeftSidebar, hasMiniPlayer = hasMiniPlayer)
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -115,74 +135,25 @@ fun ListeningStatsScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 820.dp),
             contentPadding = PaddingValues(
                 start = spacing.screenMargin,
                 end = spacing.screenMargin,
-                top = 16.dp,
-                bottom = if (hasMiniPlayer) 180.dp else if (hasLeftSidebar) 48.dp else 112.dp
+                top = 0.dp,
+                bottom = navBottom + shellOffset + 92.dp
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item(key = "header") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("stats_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back_home),
-                            tint = colors.textPrimary
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.stats_title),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary
-                        )
-                        Text(
-                            text = stringResource(R.string.stats_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary
-                        )
-                    }
-                }
-            }
-
-            item(key = "period_tabs") {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("stats_period_row")
-                ) {
-                    val options = listOf(
-                        StatsPeriod.TODAY to stringResource(R.string.stats_period_today),
-                        StatsPeriod.WEEK to stringResource(R.string.stats_period_week),
-                        StatsPeriod.MONTH to stringResource(R.string.stats_period_month),
-                        StatsPeriod.ALL to stringResource(R.string.stats_period_all)
-                    )
-                    options.forEach { (tab, label) ->
-                        VesperFilterPill(
-                            label = label,
-                            selected = period == tab,
-                            onClick = { period = tab },
-                            testTag = "stats_period_${tab.name.lowercase()}",
-                            unselectedContainerColor = colors.panelElevated,
-                            showUnselectedBorder = false
-                        )
-                    }
-                }
+                VesperTopTitleHeader(
+                    title = stringResource(R.string.stats_title),
+                    subtitle = stringResource(R.string.stats_subtitle),
+                    maxWidth = 820.dp,
+                    horizontalPadding = 0.dp
+                )
             }
 
             item(key = "kpi_grid") {
@@ -380,6 +351,43 @@ fun ListeningStatsScreen(
                 }
             }
         }
+
+        VesperBottomFloatingBar(
+            visible = chromeVisible,
+            bottomExtraPadding = shellOffset,
+            onBack = onBack,
+            backTestTag = "stats_back_button",
+            trailing = {
+                VesperFloatingCapsuleBar {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 4.dp)
+                            .testTag("stats_period_row")
+                    ) {
+                        val options = listOf(
+                            StatsPeriod.TODAY to stringResource(R.string.stats_period_today),
+                            StatsPeriod.WEEK to stringResource(R.string.stats_period_week),
+                            StatsPeriod.MONTH to stringResource(R.string.stats_period_month),
+                            StatsPeriod.ALL to stringResource(R.string.stats_period_all)
+                        )
+                        options.forEach { (tab, label) ->
+                            VesperFilterPill(
+                                label = label,
+                                selected = period == tab,
+                                onClick = { period = tab },
+                                testTag = "stats_period_${tab.name.lowercase()}",
+                                unselectedContainerColor = colors.panelElevated.copy(alpha = 0.5f),
+                                showUnselectedBorder = false
+                            )
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 }
 
@@ -517,6 +525,7 @@ private fun formatListeningHours(ms: Long): String {
 /**
  * Phase 5 — Duplicate Audio Finder screen with explicit confirmation before removing duplicates.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DuplicateFinderScreen(
     duplicateGroups: List<TrackDuplicateGroup>,
@@ -529,6 +538,10 @@ fun DuplicateFinderScreen(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     var pendingRemovalUris by remember { mutableStateOf<List<String>?>(null) }
+    val listState = rememberLazyListState()
+    val chromeVisible = rememberFloatingChromeVisible(listState)
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val shellOffset = vesperShellBottomOffset(hasLeftSidebar = hasLeftSidebar, hasMiniPlayer = hasMiniPlayer)
 
     BackHandler(onBack = onBack)
 
@@ -547,48 +560,25 @@ fun DuplicateFinderScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 820.dp),
             contentPadding = PaddingValues(
                 start = spacing.screenMargin,
                 end = spacing.screenMargin,
-                top = 16.dp,
-                bottom = if (hasMiniPlayer) 180.dp else if (hasLeftSidebar) 48.dp else 112.dp
+                top = 0.dp,
+                bottom = navBottom + shellOffset + 88.dp
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item(key = "header") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("duplicates_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back_home),
-                            tint = colors.textPrimary
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.duplicates_title),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary
-                        )
-                        Text(
-                            text = stringResource(R.string.duplicates_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary
-                        )
-                    }
-                }
+                VesperTopTitleHeader(
+                    title = stringResource(R.string.duplicates_title),
+                    subtitle = stringResource(R.string.duplicates_subtitle),
+                    maxWidth = 820.dp,
+                    horizontalPadding = 0.dp
+                )
             }
 
             if (duplicateGroups.isEmpty()) {
@@ -724,36 +714,74 @@ fun DuplicateFinderScreen(
             }
         }
 
+        VesperBottomFloatingBar(
+            visible = chromeVisible,
+            bottomExtraPadding = shellOffset,
+            onBack = onBack,
+            backTestTag = "duplicates_back_button",
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+
         pendingRemovalUris?.let { urisToRemove ->
-            AlertDialog(
+            val confirmSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
                 onDismissRequest = { pendingRemovalUris = null },
+                sheetState = confirmSheetState,
                 containerColor = colors.panel,
-                titleContentColor = colors.textPrimary,
-                textContentColor = colors.textSecondary,
-                modifier = Modifier.testTag("duplicates_confirm_dialog"),
-                title = { Text(stringResource(R.string.duplicates_confirm_title), fontWeight = FontWeight.Bold) },
-                text = { Text(stringResource(R.string.duplicates_confirm_body, urisToRemove.size)) },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            onRemoveDuplicateUris(urisToRemove)
-                            pendingRemovalUris = null
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.onAccent
-                        ),
-                        modifier = Modifier.testTag("duplicates_confirm_remove")
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                dragHandle = { SheetDragHandle() }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.lg)
+                        .padding(bottom = spacing.xl)
+                        .testTag("duplicates_confirm_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.duplicates_confirm_title),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = stringResource(R.string.duplicates_confirm_body, urisToRemove.size),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(stringResource(R.string.duplicates_remove_action))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingRemovalUris = null }) {
-                        Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                        TextButton(
+                            onClick = { pendingRemovalUris = null },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                        }
+                        Button(
+                            onClick = {
+                                onRemoveDuplicateUris(urisToRemove)
+                                pendingRemovalUris = null
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accent,
+                                contentColor = colors.onAccent
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("duplicates_confirm_remove")
+                        ) {
+                            Text(stringResource(R.string.duplicates_remove_action))
+                        }
                     }
                 }
-            )
+            }
         }
     }
 }
@@ -781,6 +809,18 @@ fun PrivateVaultScreen(
     var pinInput by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    val listState = rememberLazyListState()
+    val chromeVisible = rememberFloatingChromeVisible(listState)
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val isImeVisible = imeBottom > navBottom + 24.dp
+    val shellOffset = vesperShellBottomOffset(hasLeftSidebar = hasLeftSidebar, hasMiniPlayer = hasMiniPlayer)
+    val floatingBarExtra = if (isImeVisible) {
+        (imeBottom - navBottom).coerceAtLeast(0.dp)
+    } else {
+        shellOffset
+    }
+
     BackHandler(onBack = onBack)
 
     Box(
@@ -794,54 +834,14 @@ fun PrivateVaultScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 760.dp)
-                .statusBarsPadding()
                 .padding(horizontal = spacing.screenMargin)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp)
-            ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("vault_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.action_back_home),
-                        tint = colors.textPrimary
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.vault_title),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                    Text(
-                        text = stringResource(R.string.vault_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
-                    )
-                }
-                if (isUnlocked && hasPinConfigured) {
-                    TextButton(
-                        onClick = onLockVault,
-                        modifier = Modifier.testTag("vault_lock_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.vault_lock_button), color = colors.accent)
-                    }
-                }
-            }
+            VesperTopTitleHeader(
+                title = stringResource(R.string.vault_title),
+                subtitle = stringResource(R.string.vault_subtitle),
+                maxWidth = 760.dp,
+                horizontalPadding = 0.dp
+            )
 
             if (!isUnlocked) {
                 Surface(
@@ -964,10 +964,11 @@ fun PrivateVaultScreen(
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(
                         top = 8.dp,
-                        bottom = if (hasMiniPlayer) 180.dp else if (hasLeftSidebar) 48.dp else 112.dp
+                        bottom = navBottom + shellOffset + 88.dp
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -1026,5 +1027,26 @@ fun PrivateVaultScreen(
                 }
             }
         }
+
+        VesperBottomFloatingBar(
+            visible = if (isUnlocked) chromeVisible else true,
+            bottomExtraPadding = floatingBarExtra,
+            onBack = onBack,
+            backTestTag = "vault_back_button",
+            trailing = if (isUnlocked && hasPinConfigured) {
+                {
+                    VesperFloatingCircleButton(
+                        icon = Icons.Rounded.Lock,
+                        contentDescription = stringResource(R.string.vault_lock_button),
+                        tint = colors.accent,
+                        onClick = onLockVault,
+                        testTag = "vault_lock_button"
+                    )
+                }
+            } else {
+                null
+            },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 }

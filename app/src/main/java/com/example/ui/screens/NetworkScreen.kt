@@ -23,11 +23,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -36,7 +36,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -54,7 +53,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,13 +74,14 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.StreamUrlEntity
 import com.example.playback.PlaylistQueueLogic
+import com.example.ui.components.VesperBottomFloatingBar
 import com.example.ui.components.VesperEmptyStateCard
-import com.example.ui.components.VesperFloatingGlassHeader
 import com.example.ui.components.VesperIconButtonWithTooltip
 import com.example.ui.components.VesperIllustrationKind
 import com.example.ui.components.VesperStaggeredReveal
-import com.example.ui.components.rememberVesperBackdropState
-import com.example.ui.components.vesperBackdropSource
+import com.example.ui.components.VesperTopTitleHeader
+import com.example.ui.components.rememberFloatingChromeVisible
+import com.example.ui.components.vesperShellBottomOffset
 import com.example.ui.theme.VesperMotion
 import com.example.ui.theme.VesperTheme
 
@@ -145,19 +144,19 @@ fun NetworkScreen(
     }
 
     val networkScrollState = rememberScrollState()
-    val backdropState = rememberVesperBackdropState()
-    val isHeaderScrolled by remember {
-        derivedStateOf { networkScrollState.value > 12 }
-    }
+    val chromeVisible = rememberFloatingChromeVisible(networkScrollState)
 
     val statusBarsTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomClearance = when {
-        hasLeftSidebar && hasMiniPlayer -> 112.dp + navBarsBottom
-        hasLeftSidebar -> spacing.lg + navBarsBottom
-        hasMiniPlayer -> 184.dp + navBarsBottom
-        else -> 104.dp + navBarsBottom
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val isImeVisible = imeBottom > navBarsBottom + 24.dp
+    val shellOffset = vesperShellBottomOffset(hasLeftSidebar = hasLeftSidebar, hasMiniPlayer = hasMiniPlayer)
+    val floatingBarExtra = if (isImeVisible) {
+        (imeBottom - navBarsBottom).coerceAtLeast(0.dp)
+    } else {
+        shellOffset
     }
+    val bottomClearance = navBarsBottom + if (onBack != null) shellOffset + 84.dp else shellOffset + spacing.lg
 
     BoxWithConstraints(
         modifier = modifier
@@ -175,16 +174,17 @@ fun NetworkScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 920.dp)
-                .vesperBackdropSource(backdropState)
                 .verticalScroll(networkScrollState)
                 .animateContentSize(tween(VesperMotion.StandardDurationMs))
                 .padding(horizontal = spacing.screenMargin),
             verticalArrangement = Arrangement.spacedBy(spacing.sectionSpacing)
         ) {
-            Spacer(
-                modifier = Modifier
-                    .statusBarsPadding()
-                    .height(80.dp)
+            VesperTopTitleHeader(
+                title = stringResource(R.string.dock_network),
+                subtitle = stringResource(R.string.stream_url_label),
+                maxWidth = 920.dp,
+                horizontalPadding = 0.dp,
+                headerTestTag = "network_floating_header"
             )
 
             // Offline status banner when connectivity drops
@@ -517,31 +517,14 @@ fun NetworkScreen(
             Spacer(modifier = Modifier.height(bottomClearance))
         }
 
-        // Compact top header (clean with sub-heading at top, proper leading back button when nested)
-        VesperFloatingGlassHeader(
-            title = stringResource(R.string.dock_network),
-            subtitle = stringResource(R.string.stream_url_label),
-            isScrolled = isHeaderScrolled,
-            backdropState = backdropState,
-            leadingIsIconButton = onBack != null,
-            leading = onBack?.let { backAction ->
-                {
-                    IconButton(
-                        onClick = backAction,
-                        modifier = Modifier.testTag("browse_network_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.cd_back),
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            },
-            maxWidth = 920.dp,
-            headerTestTag = "network_floating_header",
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
+        if (onBack != null) {
+            VesperBottomFloatingBar(
+                visible = chromeVisible,
+                bottomExtraPadding = floatingBarExtra,
+                onBack = onBack,
+                backTestTag = "browse_network_back_button",
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
     }
 }

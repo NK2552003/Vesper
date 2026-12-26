@@ -30,10 +30,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,11 +45,10 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
@@ -61,19 +61,19 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewAgenda
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -83,18 +83,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected as semanticsSelected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -120,14 +120,21 @@ import com.example.ui.components.LibraryItemActionSheet
 import com.example.ui.components.LibraryMediaDetailsSheet
 import com.example.ui.components.LibrarySortSheet
 import com.example.ui.components.MiniVinylDiscThumb
+import com.example.ui.components.VesperBackdropBlurBackground
+import com.example.ui.components.VesperBottomSheetActionRow
+import com.example.ui.components.VesperBottomSheetSectionLabel
 import com.example.ui.components.VesperEmptyStateCard
-import com.example.ui.components.VesperFilterPill
-import com.example.ui.components.VesperFloatingGlassHeader
-import com.example.ui.components.VesperIconButtonWithTooltip
+import com.example.ui.components.VesperFloatingBackButton
+import com.example.ui.components.VesperFloatingCapsuleBar
+import com.example.ui.components.VesperFloatingCapsuleIconButton
+import com.example.ui.components.VesperFloatingReveal
 import com.example.ui.components.VesperIllustrationKind
-import com.example.ui.components.VesperStaggeredReveal
+import com.example.ui.components.VesperTopTitleHeader
+import com.example.ui.components.rememberFloatingChromeVisible
 import com.example.ui.components.rememberVesperBackdropState
 import com.example.ui.components.vesperBackdropSource
+import com.example.ui.components.vesperMediaCardShape
+import com.example.ui.components.vesperShellBottomOffset
 import com.example.ui.theme.VesperTheme
 
 /**
@@ -138,6 +145,7 @@ import com.example.ui.theme.VesperTheme
  * - 3 Inner View Layouts: GRID, LIST, and TILES (cinematic full-width showcase cards)
  * - Transparent clean card aesthetics, MiniVinylDiscThumb for audio, Heart favorites, and synchronous thumbnails
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeFolderDetailView(
     selectedFolderUri: String,
@@ -177,6 +185,7 @@ fun HomeFolderDetailView(
     val spacing = VesperTheme.spacing
 
     var showSortSheet by remember { mutableStateOf(false) }
+    var showOptionsSheet by remember { mutableStateOf(false) }
     // Keyed to selectedFolderUri so search never auto-closes during scroll or library refreshes
     var isSearchExpanded by rememberSaveable(selectedFolderUri) { mutableStateOf(false) }
     var contextItem by remember { mutableStateOf<LibraryMediaEntity?>(null) }
@@ -188,16 +197,9 @@ fun HomeFolderDetailView(
 
     val mediaGridState = rememberLazyGridState()
     val mediaListState = rememberLazyListState()
-
-    val isHeaderScrolled by remember(viewMode) {
-        derivedStateOf {
-            if (viewMode == LibraryViewMode.GRID) {
-                mediaGridState.firstVisibleItemIndex > 0 || mediaGridState.firstVisibleItemScrollOffset > 12
-            } else {
-                mediaListState.firstVisibleItemIndex > 0 || mediaListState.firstVisibleItemScrollOffset > 12
-            }
-        }
-    }
+    val gridChromeVisible by rememberFloatingChromeVisible(mediaGridState)
+    val listChromeVisible by rememberFloatingChromeVisible(mediaListState)
+    val chromeVisible = searchVisible || (if (viewMode == LibraryViewMode.GRID) gridChromeVisible else listChromeVisible)
 
     LaunchedEffect(isSearchExpanded) {
         if (isSearchExpanded) {
@@ -321,23 +323,18 @@ fun HomeFolderDetailView(
         }
     }
 
-    val statusBarsTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomContentPadding = when {
-        hasLeftSidebar && hasMiniPlayer -> 112.dp + navBarsBottom
-        hasLeftSidebar -> 24.dp + navBarsBottom
-        hasMiniPlayer -> 184.dp + navBarsBottom
-        else -> 104.dp + navBarsBottom
-    }
-
-    val headerTopClearance by animateDpAsState(
-        targetValue = if (searchVisible) 136.dp else 80.dp,
-        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-        label = "folder_detail_header_clearance"
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val isImeVisible = imeBottom > navBarsBottom + 24.dp
+    val shellOffset = vesperShellBottomOffset(
+        hasLeftSidebar = hasLeftSidebar,
+        hasMiniPlayer = hasMiniPlayer
     )
+    val floatingBarBottom = if (isImeVisible) imeBottom + 10.dp else navBarsBottom + 12.dp + shellOffset
+    val bottomContentPadding = floatingBarBottom + (if (searchVisible) 140.dp else 82.dp)
 
     val listContentPadding = PaddingValues(
-        top = statusBarsTop + headerTopClearance + 4.dp,
+        top = 0.dp,
         bottom = bottomContentPadding,
         start = spacing.screenMargin,
         end = spacing.screenMargin
@@ -393,7 +390,6 @@ fun HomeFolderDetailView(
             else -> 2
         }
 
-        // Content scrolls FULL-BLEED behind the floating second header!
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -408,15 +404,20 @@ fun HomeFolderDetailView(
                         verticalArrangement = Arrangement.spacedBy(spacing.sm),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        item(key = "folder_top_title") {
+                            VesperTopTitleHeader(
+                                title = folderDisplayName,
+                                subtitle = totalCountSubtitle,
+                                horizontalPadding = 0.dp,
+                                headerTestTag = "folder_detail_header"
+                            )
+                        }
                         item(key = "header_controls") {
-                            FolderTopControlsBlock(
+                            FolderStatusBannersBlock(
                                 isScanning = isScanning,
                                 scanProgress = scanProgress,
                                 statusMessage = statusMessage,
-                                onDismissStatus = onDismissStatus,
-                                filterChips = filterChips,
-                                qualityFilter = qualityFilter,
-                                onQualityFilterChange = onQualityFilterChange
+                                onDismissStatus = onDismissStatus
                             )
                         }
                         item(key = "empty_card") {
@@ -462,15 +463,20 @@ fun HomeFolderDetailView(
                         verticalArrangement = Arrangement.spacedBy(spacing.md),
                         contentPadding = listContentPadding
                     ) {
+                        item(key = "folder_top_title", span = { GridItemSpan(maxLineSpan) }) {
+                            VesperTopTitleHeader(
+                                title = folderDisplayName,
+                                subtitle = totalCountSubtitle,
+                                horizontalPadding = 0.dp,
+                                headerTestTag = "folder_detail_header"
+                            )
+                        }
                         item(key = "top_controls", span = { GridItemSpan(maxLineSpan) }) {
-                            FolderTopControlsBlock(
+                            FolderStatusBannersBlock(
                                 isScanning = isScanning,
                                 scanProgress = scanProgress,
                                 statusMessage = statusMessage,
-                                onDismissStatus = onDismissStatus,
-                                filterChips = filterChips,
-                                qualityFilter = qualityFilter,
-                                onQualityFilterChange = onQualityFilterChange
+                                onDismissStatus = onDismissStatus
                             )
                         }
 
@@ -509,15 +515,20 @@ fun HomeFolderDetailView(
                         verticalArrangement = Arrangement.spacedBy(spacing.md),
                         contentPadding = listContentPadding
                     ) {
+                        item(key = "folder_top_title") {
+                            VesperTopTitleHeader(
+                                title = folderDisplayName,
+                                subtitle = totalCountSubtitle,
+                                horizontalPadding = 0.dp,
+                                headerTestTag = "folder_detail_header"
+                            )
+                        }
                         item(key = "top_controls") {
-                            FolderTopControlsBlock(
+                            FolderStatusBannersBlock(
                                 isScanning = isScanning,
                                 scanProgress = scanProgress,
                                 statusMessage = statusMessage,
-                                onDismissStatus = onDismissStatus,
-                                filterChips = filterChips,
-                                qualityFilter = qualityFilter,
-                                onQualityFilterChange = onQualityFilterChange
+                                onDismissStatus = onDismissStatus
                             )
                         }
 
@@ -556,15 +567,20 @@ fun HomeFolderDetailView(
                         verticalArrangement = Arrangement.spacedBy(spacing.xs),
                         contentPadding = listContentPadding
                     ) {
+                        item(key = "folder_top_title") {
+                            VesperTopTitleHeader(
+                                title = folderDisplayName,
+                                subtitle = totalCountSubtitle,
+                                horizontalPadding = 0.dp,
+                                headerTestTag = "folder_detail_header"
+                            )
+                        }
                         item(key = "top_controls") {
-                            FolderTopControlsBlock(
+                            FolderStatusBannersBlock(
                                 isScanning = isScanning,
                                 scanProgress = scanProgress,
                                 statusMessage = statusMessage,
-                                onDismissStatus = onDismissStatus,
-                                filterChips = filterChips,
-                                qualityFilter = qualityFilter,
-                                onQualityFilterChange = onQualityFilterChange
+                                onDismissStatus = onDismissStatus
                             )
                         }
 
@@ -596,123 +612,85 @@ fun HomeFolderDetailView(
             }
         }
 
-        // Truly floating, concentric-capsule second header
-        VesperFloatingGlassHeader(
-            title = folderDisplayName,
-            subtitle = totalCountSubtitle,
-            isScrolled = isHeaderScrolled,
-            backdropState = backdropState,
-            isExpanded = searchVisible,
-            leadingIsIconButton = true,
-            headerTestTag = "folder_detail_header",
-            leading = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("folder_detail_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = colors.accent
-                    )
-                }
-            },
-            actions = {
-                VesperIconButtonWithTooltip(
-                    icon = Icons.Rounded.Search,
-                    contentDescription = stringResource(R.string.cd_search_library),
-                    tooltipText = stringResource(R.string.tooltip_search),
-                    tint = if (searchVisible) colors.accent else colors.textPrimary,
-                    onClick = {
-                        if (searchVisible) {
-                            if (searchQuery.isNotEmpty()) onSearchQueryChange("")
-                            isSearchExpanded = false
-                        } else {
-                            isSearchExpanded = true
-                        }
-                    },
-                    testTag = "folder_search_toggle_button"
+        // Bottom-anchored floating controls (Back bottom-left, Search/View/Sort/Options bottom-right)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(
+                    start = spacing.screenMargin,
+                    end = spacing.screenMargin,
+                    bottom = floatingBarBottom
                 )
-
-                if (isScanning) {
-                    Box(
-                        modifier = Modifier.size(48.dp),
-                        contentAlignment = Alignment.Center
+        ) {
+            if (searchVisible) {
+                val pillShape = RoundedCornerShape(28.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 720.dp)
+                        .shadow(8.dp, pillShape, ambientColor = colors.glassShadow, spotColor = colors.glassShadow)
+                        .clip(pillShape)
+                        .border(0.75.dp, colors.accent.copy(alpha = 0.55f), pillShape)
+                ) {
+                    VesperBackdropBlurBackground(
+                        backdropState = backdropState,
+                        shape = pillShape,
+                        tintColor = colors.panelElevated.copy(alpha = 0.92f),
+                        fallbackTintColor = colors.panelElevated.copy(alpha = 0.96f),
+                        modifier = Modifier.matchParentSize()
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .padding(start = 16.dp, end = 6.dp)
                     ) {
-                        CircularProgressIndicator(
-                            color = colors.accent,
-                            trackColor = colors.panelElevated,
-                            strokeWidth = 2.5.dp,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .testTag("folder_scanning_indicator")
-                        )
-                    }
-                } else {
-                    VesperIconButtonWithTooltip(
-                        icon = Icons.Rounded.Refresh,
-                        contentDescription = stringResource(R.string.cd_rescan_library),
-                        tooltipText = stringResource(R.string.tooltip_rescan),
-                        onClick = onRescanClick,
-                        testTag = "folder_rescan_button"
-                    )
-                }
-
-                IconButton(
-                    onClick = onToggleViewMode,
-                    modifier = Modifier.testTag("folder_view_toggle_button")
-                ) {
-                    Icon(
-                        imageVector = viewModeIcon,
-                        contentDescription = viewModeTooltip,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = { showSortSheet = true },
-                    modifier = Modifier.testTag("folder_sort_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SwapVert,
-                        contentDescription = stringResource(R.string.cd_sort_library),
-                        tint = if (sortOrder != LibrarySortOrder.NAME_ASC) colors.accent else colors.textPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            },
-            expandedContent = {
-                TextField(
-                    value = searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    placeholder = {
-                        Text(
-                            text = stringResource(R.string.library_search_placeholder),
-                            color = colors.textMuted,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = null,
                             tint = colors.accent,
                             modifier = Modifier.size(20.dp)
                         )
-                    },
-                    trailingIcon = {
-                        IconButton(
-                            onClick = {
-                                if (searchQuery.isNotEmpty()) {
-                                    onSearchQueryChange("")
-                                } else {
-                                    isSearchExpanded = false
+                        Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.weight(1f)) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.library_search_placeholder),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colors.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
+                                cursorBrush = SolidColor(colors.accent),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFocusRequester)
+                                    .testTag("folder_search_input")
+                            )
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    if (searchQuery.isNotEmpty()) {
+                                        onSearchQueryChange("")
+                                    } else {
+                                        isSearchExpanded = false
+                                    }
                                 }
-                            },
-                            modifier = Modifier.testTag("folder_clear_search_button")
+                                .testTag("folder_clear_search_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -720,29 +698,107 @@ fun HomeFolderDetailView(
                                     if (searchQuery.isNotEmpty()) R.string.cd_clear_search else R.string.cd_close_search
                                 ),
                                 tint = colors.textSecondary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
+                    }
+                }
+            }
+
+            VesperFloatingReveal(visible = chromeVisible) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    VesperFloatingBackButton(
+                        onClick = onBack,
+                        backdropState = backdropState,
+                        testTag = "folder_detail_back_button"
+                    )
+
+                    VesperFloatingCapsuleBar(backdropState = backdropState) {
+                        VesperFloatingCapsuleIconButton(
+                            icon = Icons.Rounded.Search,
+                            contentDescription = stringResource(R.string.cd_search_library),
+                            active = searchVisible,
+                            onClick = {
+                                if (searchVisible) {
+                                    if (searchQuery.isNotEmpty()) onSearchQueryChange("")
+                                    isSearchExpanded = false
+                                } else {
+                                    isSearchExpanded = true
+                                }
+                            },
+                            testTag = "folder_search_toggle_button"
+                        )
+                        VesperFloatingCapsuleIconButton(
+                            icon = viewModeIcon,
+                            contentDescription = viewModeTooltip,
+                            onClick = onToggleViewMode,
+                            testTag = "folder_view_toggle_button"
+                        )
+                        VesperFloatingCapsuleIconButton(
+                            icon = Icons.Rounded.SwapVert,
+                            contentDescription = stringResource(R.string.cd_sort_library),
+                            active = sortOrder != LibrarySortOrder.NAME_ASC,
+                            onClick = { showSortSheet = true },
+                            testTag = "folder_sort_button"
+                        )
+                        VesperFloatingCapsuleIconButton(
+                            icon = Icons.Rounded.Tune,
+                            contentDescription = "Folder options",
+                            active = qualityFilter != LibraryQualityFilter.ALL,
+                            onClick = { showOptionsSheet = true },
+                            testTag = "folder_options_button"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showOptionsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showOptionsSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.panel,
+            contentColor = colors.textPrimary,
+            modifier = Modifier.testTag("folder_options_sheet")
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = spacing.screenMargin, vertical = 8.dp)
+            ) {
+                VesperBottomSheetSectionLabel("Quality Filter")
+                filterChips.forEach { (chip, label) ->
+                    VesperBottomSheetActionRow(
+                        icon = Icons.Rounded.Tune,
+                        label = label,
+                        selected = qualityFilter == chip,
+                        onClick = {
+                            onQualityFilterChange(chip)
+                            showOptionsSheet = false
+                        },
+                        testTag = "folder_chip_${chip.name.lowercase()}"
+                    )
+                }
+                VesperBottomSheetSectionLabel("Folder Actions")
+                VesperBottomSheetActionRow(
+                    icon = Icons.Rounded.Refresh,
+                    label = stringResource(R.string.tooltip_rescan),
+                    onClick = {
+                        showOptionsSheet = false
+                        onRescanClick()
                     },
-                    singleLine = true,
-                    shape = RoundedCornerShape(999.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = colors.panelElevated.copy(alpha = 0.78f),
-                        unfocusedContainerColor = colors.panelElevated.copy(alpha = 0.65f),
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedTextColor = colors.textPrimary,
-                        unfocusedTextColor = colors.textPrimary,
-                        cursorColor = colors.accent
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(searchFocusRequester)
-                        .testTag("folder_search_input")
+                    testTag = "folder_rescan_button"
                 )
-            },
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
     }
 
     if (showSortSheet) {
@@ -826,17 +882,16 @@ fun HomeFolderDetailView(
 }
 
 @Composable
-private fun FolderTopControlsBlock(
+private fun FolderStatusBannersBlock(
     isScanning: Boolean,
     scanProgress: LibraryScanProgress?,
     statusMessage: String?,
-    onDismissStatus: () -> Unit,
-    filterChips: List<Pair<LibraryQualityFilter, String>>,
-    qualityFilter: LibraryQualityFilter,
-    onQualityFilterChange: (LibraryQualityFilter) -> Unit
+    onDismissStatus: () -> Unit
 ) {
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
+
+    if (!isScanning && statusMessage.isNullOrBlank()) return
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -879,25 +934,6 @@ private fun FolderTopControlsBlock(
                         )
                     }
                 }
-            }
-        }
-
-        // Unified concentric capsule quality filter chips (All / 4K-8K / HD / Long)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .testTag("folder_filter_chips_row"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            filterChips.forEach { (chip, label) ->
-                VesperFilterPill(
-                    label = label,
-                    selected = qualityFilter == chip,
-                    onClick = { onQualityFilterChange(chip) },
-                    testTag = "folder_chip_${chip.name.lowercase()}"
-                )
             }
         }
     }
@@ -1076,9 +1112,10 @@ private fun CleanSubfolderGridCard(
         value = LibraryRepository.loadThumbnailBitmap(group.coverThumbnailPath)
     }
 
+    // Main card: only bottom corners sharp (0.dp); inner artwork keeps 16.dp radius & border untouched.
     Column(
         modifier = modifier
-            .clip(thumbShape)
+            .clip(vesperMediaCardShape(16.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .testTag("folder_subfolder_card")
     ) {
@@ -1160,14 +1197,15 @@ private fun CleanSubfolderGridCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 7.dp)
+                .padding(horizontal = 2.dp, vertical = 7.dp)
         ) {
             Text(
                 text = group.displayName,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
             )
             val subtitleText = buildString {
                 if (group.videoCount > 0 && group.audioCount > 0) {
@@ -1179,13 +1217,14 @@ private fun CleanSubfolderGridCard(
                 }
             }
             if (subtitleText.isNotBlank()) {
-                Spacer(modifier = Modifier.height(1.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitleText,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -1300,10 +1339,11 @@ private fun FolderMediaGridCard(
         value = LibraryRepository.loadThumbnailBitmap(item.thumbnailPath)
     }
 
+    // Main card: only bottom corners sharp (0.dp); inner artwork keeps 16.dp radius & border untouched.
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(thumbShape)
+            .clip(vesperMediaCardShape(16.dp))
             .combinedClickable(
                 role = Role.Button,
                 onClick = onClick,
@@ -1425,14 +1465,15 @@ private fun FolderMediaGridCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 6.dp)
+                .padding(horizontal = 2.dp, vertical = 6.dp)
         ) {
             Text(
                 text = item.title,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.textPrimary,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(2.dp))
             val subtitleParts = listOfNotNull(
@@ -1443,8 +1484,9 @@ private fun FolderMediaGridCard(
                 text = subtitleParts.joinToString(" • "),
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }

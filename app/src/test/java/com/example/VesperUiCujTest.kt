@@ -67,9 +67,8 @@ class VesperUiCujTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun `WelcomeScreen displays Continue Watching, folder-wise Folders grid, Recently Added, and Global Search without duplicate Recently Played`() {
+    fun `WelcomeScreen displays Continue Watching, Folders grid, and bottom Options sheet without duplicate sections`() {
         var openedFolderKey: String? = null
-        var cycledTheme = false
         var openedRecentUri: String? = null
         var shuffledMusic = false
         val sampleFolders = listOf(
@@ -131,7 +130,7 @@ class VesperUiCujTest {
                     onOpenRecentClick = { openedRecentUri = it.uriString },
                     onRemoveRecentClick = {},
                     onClearRecentsClick = {},
-                    onCycleThemeClick = { cycledTheme = true },
+                    onCycleThemeClick = {},
                     onShuffleMusicClick = { shuffledMusic = true }
                 )
             }
@@ -140,24 +139,28 @@ class VesperUiCujTest {
 
         composeTestRule.onNodeWithTag("continue_watching_section").performScrollTo().assertIsDisplayed()
         composeTestRule.onAllNodesWithTag("continue_watching_card")[0].assertIsDisplayed().performClick()
-        composeTestRule.onNodeWithTag("home_shuffle_music_button").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("home_folders_section").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_folder_card").performScrollTo().assertIsDisplayed().performClick()
-        composeTestRule.onNodeWithTag("home_recently_added_section").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_floating_header").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("theme_mode_toggle_button").assertIsDisplayed().performClick()
-        composeTestRule.onNodeWithTag("home_search_toggle_button").assertIsDisplayed().performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("home_global_search_input").assertIsDisplayed()
 
-        // Duplicate bottom Recently Played section and hero button must NOT exist
+        // Duplicate sections and top header controls must NOT exist
+        composeTestRule.onNodeWithTag("home_recently_added_section").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("home_made_for_you_section").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("home_loved_collection_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("theme_mode_toggle_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("home_search_toggle_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("recently_played_grid").assertDoesNotExist()
         composeTestRule.onNodeWithTag("welcome_open_file_button").assertDoesNotExist()
+
+        // Bottom-first floating Options orb opens bottom Options sheet
+        composeTestRule.onNodeWithTag("home_options_button").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("home_options_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("home_shuffle_music_button").performClick()
         composeTestRule.waitForIdle()
 
         assertEquals("content://video/blade", openedRecentUri)
         assertEquals("${com.example.data.LibraryLogic.TREE_NODE_PREFIX}Movies", openedFolderKey)
-        assertTrue(cycledTheme)
         assertTrue(shuffledMusic)
     }
 
@@ -382,7 +385,7 @@ class VesperUiCujTest {
     }
 
     @Test
-    fun `VesperGlassDock switches all 4 tabs (Home, Browse, Library, Search)`() {
+    fun `VesperGlassDock switches all 3 tabs (Home, Browse, Library) with persistent Settings orb`() {
         var activeTab by mutableStateOf(VesperDockTab.HOME)
         var orbClicks = 0
 
@@ -397,20 +400,17 @@ class VesperUiCujTest {
         }
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("dock_tab_search").assertDoesNotExist()
+
         composeTestRule.onNodeWithTag("dock_tab_browse").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertEquals(VesperDockTab.BROWSE, activeTab)
-        composeTestRule.onNodeWithTag("dock_action_orb").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("dock_action_orb").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("dock_tab_library").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertEquals(VesperDockTab.LIBRARY, activeTab)
-        composeTestRule.onNodeWithTag("dock_action_orb").assertDoesNotExist()
-
-        composeTestRule.onNodeWithTag("dock_tab_search").assertIsDisplayed().performClick()
-        composeTestRule.waitForIdle()
-        assertEquals(VesperDockTab.SEARCH, activeTab)
-        composeTestRule.onNodeWithTag("dock_action_orb").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("dock_action_orb").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("dock_tab_home").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
@@ -440,6 +440,8 @@ class VesperUiCujTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("vesper_glass_sidebar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dock_tab_search").assertDoesNotExist()
+
         composeTestRule.onNodeWithTag("dock_tab_browse").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertEquals(VesperDockTab.BROWSE, activeTab)
@@ -447,10 +449,6 @@ class VesperUiCujTest {
         composeTestRule.onNodeWithTag("dock_tab_library").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertEquals(VesperDockTab.LIBRARY, activeTab)
-
-        composeTestRule.onNodeWithTag("dock_tab_search").assertIsDisplayed().performClick()
-        composeTestRule.waitForIdle()
-        assertEquals(VesperDockTab.SEARCH, activeTab)
 
         composeTestRule.onNodeWithTag("sidebar_settings_button").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
@@ -972,10 +970,10 @@ class VesperUiCujTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("now_playing_screen").assertIsDisplayed()
-        // No duplicate Queue icon in top bar, Share action available, visualizer hidden until cover tap
+        // No duplicate Queue icon in top bar, visualizer hidden until cover tap
         composeTestRule.onNodeWithTag("now_playing_playlist_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("now_playing_quick_settings_button").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("now_playing_share_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("now_playing_more_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("now_playing_visualizer_container").assertDoesNotExist()
 
         // Tap artwork cover -> reveals live visualizer
@@ -1156,9 +1154,8 @@ class VesperUiCujTest {
     }
 
     @Test
-    fun `WelcomeScreen exposes All-Videos-Audio filters and Loved collection card`() {
+    fun `WelcomeScreen exposes All-Videos-Audio filters inside bottom Options sheet without duplicate Loved card`() {
         var activeFilter by mutableStateOf(LibraryMediaFilter.ALL)
-        var openedLovedFolder = false
         val folders = listOf(
             LibraryFolderEntity("ms://Movies", "Movies", 1L, 2L, 1)
         )
@@ -1180,11 +1177,7 @@ class VesperUiCujTest {
                     themeMode = ThemeMode.DARK,
                     onOpenFilesClick = {},
                     onRescanFoldersClick = {},
-                    onOpenFolderClick = { key ->
-                        if (key == com.example.data.LibraryLogic.FAVORITES_BUCKET_KEY) {
-                            openedLovedFolder = true
-                        }
-                    },
+                    onOpenFolderClick = {},
                     onOpenRecentClick = {},
                     onRemoveRecentClick = {},
                     onClearRecentsClick = {},
@@ -1198,11 +1191,12 @@ class VesperUiCujTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("home_loved_collection_card").performScrollTo().assertIsDisplayed().performClick()
-        composeTestRule.onNodeWithTag("home_filter_video").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("home_loved_collection_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("home_options_button").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("home_filter_video").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
 
-        assertTrue(openedLovedFolder)
         assertEquals(LibraryMediaFilter.VIDEO, activeFilter)
     }
 
@@ -1390,7 +1384,7 @@ class VesperUiCujTest {
     }
 
     @Test
-    fun `WelcomeScreen header view-mode button cycles Home folders across Grid, List, and Tiles`() {
+    fun `WelcomeScreen bottom Options sheet switches Home folders across Grid, List, and Tiles`() {
         var viewMode by mutableStateOf(com.example.data.LibraryViewMode.GRID)
         val folders = listOf(
             LibraryFolderEntity("ms://Movies", "Movies", 1L, 2L, 1),
@@ -1424,21 +1418,24 @@ class VesperUiCujTest {
                             com.example.data.LibraryViewMode.LIST -> com.example.data.LibraryViewMode.TILES
                             com.example.data.LibraryViewMode.TILES -> com.example.data.LibraryViewMode.GRID
                         }
-                    }
+                    },
+                    onSelectViewMode = { viewMode = it }
                 )
             }
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("home_view_toggle_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("home_folders_grid").assertIsDisplayed()
-
-        composeTestRule.onNodeWithTag("home_view_toggle_button").performClick()
+        composeTestRule.onNodeWithTag("home_options_button").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("home_view_list").performClick()
         composeTestRule.waitForIdle()
         assertEquals(com.example.data.LibraryViewMode.LIST, viewMode)
         composeTestRule.onNodeWithTag("home_folders_list").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("home_view_toggle_button").performClick()
+        composeTestRule.onNodeWithTag("home_options_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("home_view_tiles").performClick()
         composeTestRule.waitForIdle()
         assertEquals(com.example.data.LibraryViewMode.TILES, viewMode)
         composeTestRule.onNodeWithTag("home_folders_tiles").assertIsDisplayed()

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,15 +27,17 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,8 +63,8 @@ import com.example.data.Track
 import com.example.ui.theme.VesperTheme
 
 /**
- * Editorial Home shelf: Made For You (Daily Mix + Mood/Activity Mixes + Surprise Me button).
- * Uses Vesper's solid/elevated surface tokens with no extra glass chrome.
+ * Editorial shelf for generated mixes (used where mixes belong; card has sharp bottom corners
+ * while preserving the inner artwork's corner radius and borders).
  */
 @Composable
 fun HomeMadeForYouSection(
@@ -154,15 +157,16 @@ private fun HomeMixCard(
     onClick: () -> Unit
 ) {
     val colors = VesperTheme.colors
-    val shape = RoundedCornerShape(18.dp)
+    // Only top corners rounded; bottom corners sharp (0.dp) so title & subtitle never clip.
+    val cardShape = vesperMediaCardShape(18.dp)
     Column(
         modifier = Modifier
-            .width(152.dp)
-            .clip(shape)
+            .width(156.dp)
+            .clip(cardShape)
             .background(colors.panel)
-            .border(0.7.dp, colors.divider.copy(alpha = 0.35f), shape)
+            .border(0.7.dp, colors.divider.copy(alpha = 0.35f), cardShape)
             .clickable(onClick = onClick)
-            .padding(8.dp)
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp)
             .testTag("home_mix_${mix.id}")
     ) {
         PlaylistCollageArtwork(
@@ -170,7 +174,7 @@ private fun HomeMixCard(
             collagePaths = mix.artworkPaths,
             contentDescription = mix.title,
             shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.size(136.dp)
+            modifier = Modifier.size(140.dp)
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
@@ -178,14 +182,15 @@ private fun HomeMixCard(
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
             color = colors.textPrimary,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = mix.subtitle,
             style = MaterialTheme.typography.bodySmall,
             color = colors.textSecondary,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
     }
@@ -217,8 +222,7 @@ fun HomeFavoriteArtistsSection(
     ) {
         Text(
             text = stringResource(R.string.home_favorite_artists),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             color = colors.textPrimary,
             modifier = Modifier.semantics { heading() }
         )
@@ -234,10 +238,10 @@ fun HomeFavoriteArtistsSection(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .width(88.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .width(92.dp)
+                        .clip(vesperMediaCardShape(12.dp))
                         .clickable { onOpenArtist(artist.id) }
-                        .padding(vertical = 4.dp)
+                        .padding(vertical = 4.dp, horizontal = 2.dp)
                         .testTag("home_favorite_artist_${artist.id}")
                 ) {
                     ArtistAvatarBox(
@@ -245,17 +249,18 @@ fun HomeFavoriteArtistsSection(
                         artistName = artist.name,
                         modifier = Modifier.size(72.dp)
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = artist.name,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         color = colors.textPrimary,
                         textAlign = TextAlign.Center,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (artist.isFollowed) {
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "Following",
                             style = MaterialTheme.typography.labelSmall,
@@ -270,7 +275,7 @@ fun HomeFavoriteArtistsSection(
 }
 
 /**
- * Clean solid button at the bottom of Home to customize section ordering.
+ * Clean solid button to customize section ordering.
  */
 @Composable
 fun CustomizeHomeButton(
@@ -311,8 +316,10 @@ fun CustomizeHomeButton(
 }
 
 /**
- * Dialog allowing users to reorder Home screen sections with accessible 48.dp move controls.
+ * Bottom sheet allowing users to reorder the active non-duplicated Home sections
+ * with accessible >= 48.dp move controls.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomizeHomeSectionsDialog(
     currentOrder: List<HomeSectionId>,
@@ -320,126 +327,148 @@ fun CustomizeHomeSectionsDialog(
     onSaveOrder: (List<HomeSectionId>) -> Unit
 ) {
     val colors = VesperTheme.colors
-    var workingOrder by remember(currentOrder) {
-        mutableStateOf(
-            if (currentOrder.isEmpty()) HomeSectionId.DEFAULT_ORDER else currentOrder
+    val activeSections = remember {
+        listOf(
+            HomeSectionId.CONTINUE_WATCHING,
+            HomeSectionId.FAVORITE_ARTISTS,
+            HomeSectionId.FOLDERS
         )
     }
+    var workingOrder by remember(currentOrder) {
+        val base = if (currentOrder.isEmpty()) HomeSectionId.DEFAULT_ORDER else currentOrder
+        val filtered = base.filter { it in activeSections }
+        val missing = activeSections.filterNot { it in filtered }
+        mutableStateOf(filtered + missing)
+    }
 
-    AlertDialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = colors.panelElevated,
-        title = {
+        sheetState = sheetState,
+        containerColor = colors.panel,
+        contentColor = colors.textPrimary,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .testTag("customize_home_dialog")
+        ) {
             Text(
                 text = stringResource(R.string.home_customize_sections),
+                style = MaterialTheme.typography.titleLarge,
                 color = colors.textPrimary,
                 fontWeight = FontWeight.Bold
             )
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .testTag("customize_home_dialog")
-            ) {
-                Text(
-                    text = "Arrange sections in the order you prefer on Home.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
-                workingOrder.forEachIndexed { index, section ->
-                    val rowShape = RoundedCornerShape(12.dp)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(rowShape)
-                            .background(colors.panel)
-                            .border(0.6.dp, colors.divider.copy(alpha = 0.3f), rowShape)
-                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
-                            .testTag("home_section_order_item_${section.name}")
+            Text(
+                text = "Arrange sections in the order you prefer on Home.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            workingOrder.forEachIndexed { index, section ->
+                val rowShape = RoundedCornerShape(14.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(rowShape)
+                        .background(colors.panelElevated)
+                        .border(0.6.dp, colors.divider.copy(alpha = 0.3f), rowShape)
+                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                        .testTag("home_section_order_item_${section.name}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DragHandle,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = section.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            if (index > 0) {
+                                val mutable = workingOrder.toMutableList()
+                                val item = mutable.removeAt(index)
+                                mutable.add(index - 1, item)
+                                workingOrder = mutable
+                            }
+                        },
+                        enabled = index > 0,
+                        modifier = Modifier.testTag("home_section_up_${section.name}")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DragHandle,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(18.dp)
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = "Move ${section.label} up",
+                            tint = if (index > 0) colors.textPrimary else colors.textMuted.copy(alpha = 0.35f)
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = section.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textPrimary,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f)
+                    }
+                    IconButton(
+                        onClick = {
+                            if (index < workingOrder.lastIndex) {
+                                val mutable = workingOrder.toMutableList()
+                                val item = mutable.removeAt(index)
+                                mutable.add(index + 1, item)
+                                workingOrder = mutable
+                            }
+                        },
+                        enabled = index < workingOrder.lastIndex,
+                        modifier = Modifier.testTag("home_section_down_${section.name}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Move ${section.label} down",
+                            tint = if (index < workingOrder.lastIndex) colors.textPrimary else colors.textMuted.copy(alpha = 0.35f)
                         )
-                        IconButton(
-                            onClick = {
-                                if (index > 0) {
-                                    val mutable = workingOrder.toMutableList()
-                                    val item = mutable.removeAt(index)
-                                    mutable.add(index - 1, item)
-                                    workingOrder = mutable
-                                }
-                            },
-                            enabled = index > 0,
-                            modifier = Modifier.testTag("home_section_up_${section.name}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowUp,
-                                contentDescription = "Move ${section.label} up",
-                                tint = if (index > 0) colors.textPrimary else colors.textMuted.copy(alpha = 0.35f)
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                if (index < workingOrder.lastIndex) {
-                                    val mutable = workingOrder.toMutableList()
-                                    val item = mutable.removeAt(index)
-                                    mutable.add(index + 1, item)
-                                    workingOrder = mutable
-                                }
-                            },
-                            enabled = index < workingOrder.lastIndex,
-                            modifier = Modifier.testTag("home_section_down_${section.name}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Move ${section.label} down",
-                                tint = if (index < workingOrder.lastIndex) colors.textPrimary else colors.textMuted.copy(alpha = 0.35f)
-                            )
-                        }
                     }
                 }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 TextButton(
-                    onClick = { workingOrder = HomeSectionId.DEFAULT_ORDER },
+                    onClick = { workingOrder = activeSections },
                     modifier = Modifier.testTag("home_sections_reset")
                 ) {
-                    Text("Reset to default", color = colors.accent)
+                    Text("Reset to default", color = colors.textSecondary)
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                    }
+                    Button(
+                        onClick = {
+                            val remaining = HomeSectionId.DEFAULT_ORDER.filterNot { it in workingOrder }
+                            onSaveOrder(workingOrder + remaining)
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = colors.onAccent
+                        ),
+                        modifier = Modifier.testTag("home_sections_save")
+                    ) {
+                        Text("Save")
+                    }
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onSaveOrder(workingOrder)
-                    onDismiss()
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.accent,
-                    contentColor = colors.onAccent
-                ),
-                modifier = Modifier.testTag("home_sections_save")
-            ) {
-                Text("Save")
-            }
         }
-    )
+    }
 }

@@ -34,6 +34,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -98,8 +99,6 @@ import com.example.ui.components.FirstRunPermissionsSheet
 import com.example.ui.components.VesperDockTab
 import com.example.ui.components.VesperGlassDock
 import com.example.ui.components.VesperGlassSidebar
-import com.example.ui.components.VesperLaunchAnimationOverlay
-import com.example.ui.components.VesperLaunchSplashState
 import com.example.ui.components.VesperMiniPlayerBar
 import com.example.ui.components.VesperUndoBanner
 import com.example.ui.components.WifiTransferDialog
@@ -110,7 +109,6 @@ import com.example.ui.screens.LockScreenLyricsActivity
 import com.example.ui.screens.MusicBrowseScreen
 import com.example.ui.screens.MusicDetailOverlayHost
 import com.example.ui.screens.MusicLibraryHubScreen
-import com.example.ui.screens.MusicSearchScreen
 import com.example.ui.screens.NowPlayingAudioScreen
 import com.example.ui.screens.PlayerScreen
 import com.example.ui.screens.SettingsScreen
@@ -833,12 +831,7 @@ private fun VesperAppRoot(
     }
 
     val onContextualOrbClick: () -> Unit = {
-        when (uiState.overlay.activeDockTab) {
-            VesperDockTab.HOME -> launchOpenFiles(false)
-            VesperDockTab.BROWSE -> launchOpenFiles(false)
-            VesperDockTab.LIBRARY -> launchOpenFiles(false)
-            VesperDockTab.SEARCH -> launchOpenFiles(false)
-        }
+        viewModel.openSettings()
     }
 
     BoxWithConstraints(
@@ -923,10 +916,10 @@ private fun VesperAppRoot(
                     .weight(1f)
                     .fillMaxSize()
             ) {
-                // Base Layer: MAIN_SHELL stays permanently mounted with all 4 tabs pre-warmed (preserves scroll positions!)
+                // Base Layer: MAIN_SHELL stays permanently mounted with all 3 tabs pre-warmed (preserves scroll positions!)
                 HorizontalPager(
                     state = mainPagerState,
-                    beyondViewportPageCount = 3,
+                    beyondViewportPageCount = 2,
                     userScrollEnabled = showNavigationShell &&
                         uiState.library.selectedFolderUri == null &&
                         musicDetailStack.isEmpty(),
@@ -994,8 +987,12 @@ private fun VesperAppRoot(
 
                         VesperDockTab.BROWSE -> MusicBrowseScreen(
                             tracks = musicTracks,
+                            artists = musicArtists,
                             albums = musicAlbums,
+                            playlists = musicPlaylists,
                             genres = musicGenres,
+                            libraryMedia = uiState.library.mediaItems,
+                            recentSearches = recentSearches,
                             currentPlayingUri = uiState.playback.mediaUri?.toString(),
                             streamHistory = uiState.streamHistory,
                             isOffline = uiState.playback.isOffline,
@@ -1003,20 +1000,30 @@ private fun VesperAppRoot(
                             hasLeftSidebar = useLeftSidebar,
                             hasMiniPlayer = showMiniPlayer,
                             onPlayTracks = viewModel::playTracks,
+                            onPlayLibraryVideo = viewModel::playLibraryItem,
                             onOpenAlbum = { viewModel.openMusicDetail(MusicDetailDestination.Album(it)) },
+                            onOpenArtist = { viewModel.openMusicDetail(MusicDetailDestination.Artist(it)) },
+                            onOpenPlaylist = { viewModel.openMusicDetail(MusicDetailDestination.Playlist(it)) },
                             onOpenGenre = { viewModel.openMusicDetail(MusicDetailDestination.Genre(it)) },
                             onTrackMoreClick = { songActionModalState.openForTrack(it) },
                             onAutoScanStorage = requestAutoScanStorage,
                             onPlayStreamUrl = viewModel::openStreamUrl,
                             onRemoveStreamUrl = viewModel::removeStreamHistory,
                             onClearStreamHistory = viewModel::clearStreamHistory,
-                            onOpenSettings = viewModel::openSettings,
+                            onRecordSearch = viewModel::recordRecentSearch,
+                            onDeleteRecentSearch = viewModel::deleteRecentSearch,
+                            onClearRecentSearches = viewModel::clearRecentSearches,
                             podcastShowCount = podcastShows.size,
                             radioStationCount = radioStations.size,
                             audiobookCount = detectedAudiobookCount,
                             onOpenPodcasts = { viewModel.openMusicDetail(MusicDetailDestination.Podcasts) },
                             onOpenRadio = { viewModel.openMusicDetail(MusicDetailDestination.Radio) },
-                            onOpenAudiobooks = { viewModel.openMusicDetail(MusicDetailDestination.Audiobooks) }
+                            onOpenAudiobooks = { viewModel.openMusicDetail(MusicDetailDestination.Audiobooks) },
+                            lyricsCache = lyricsCache,
+                            podcastEpisodes = podcastEpisodes,
+                            radioStations = radioStations,
+                            onPlayPodcastEpisode = viewModel::playPodcastEpisode,
+                            onPlayRadioStation = viewModel::playRadioStation
                         )
 
                         VesperDockTab.LIBRARY -> MusicLibraryHubScreen(
@@ -1041,35 +1048,6 @@ private fun VesperAppRoot(
                             onOpenDuplicateFinder = { viewModel.openMusicDetail(MusicDetailDestination.DuplicateFinder) },
                             onOpenPrivateVault = { viewModel.openMusicDetail(MusicDetailDestination.PrivateVault) },
                             onOpenWifiTransfer = { showWifiTransferDialog = true }
-                        )
-
-                        VesperDockTab.SEARCH -> MusicSearchScreen(
-                            tracks = musicTracks,
-                            artists = musicArtists,
-                            albums = musicAlbums,
-                            playlists = musicPlaylists,
-                            genres = musicGenres,
-                            libraryMedia = uiState.library.mediaItems,
-                            recentSearches = recentSearches,
-                            currentPlayingUri = uiState.playback.mediaUri?.toString(),
-                            hasLeftSidebar = useLeftSidebar,
-                            hasMiniPlayer = showMiniPlayer,
-                            onPlayTracks = viewModel::playTracks,
-                            onPlayLibraryVideo = viewModel::playLibraryItem,
-                            onOpenAlbum = { viewModel.openMusicDetail(MusicDetailDestination.Album(it)) },
-                            onOpenArtist = { viewModel.openMusicDetail(MusicDetailDestination.Artist(it)) },
-                            onOpenPlaylist = { viewModel.openMusicDetail(MusicDetailDestination.Playlist(it)) },
-                            onOpenGenre = { viewModel.openMusicDetail(MusicDetailDestination.Genre(it)) },
-                            onTrackMoreClick = { songActionModalState.openForTrack(it) },
-                            onRecordSearch = viewModel::recordRecentSearch,
-                            onDeleteRecentSearch = viewModel::deleteRecentSearch,
-                            onClearRecentSearches = viewModel::clearRecentSearches,
-                            onOpenSettings = viewModel::openSettings,
-                            lyricsCache = lyricsCache,
-                            podcastEpisodes = podcastEpisodes,
-                            radioStations = radioStations,
-                            onPlayPodcastEpisode = viewModel::playPodcastEpisode,
-                            onPlayRadioStation = viewModel::playRadioStation
                         )
                     }
                 }
@@ -1166,19 +1144,37 @@ private fun VesperAppRoot(
                     }
                 }
 
-                // Overlay 1: Apple Music-inspired Full Audio Player (fast GPU-only slide + fade, zero lag)
+                // Overlay 1: Apple Music-inspired Full Audio Player
+                // When minimized via vertical drag, skip the secondary exit slide to prevent double animation.
+                var nowPlayingMinimizedByDrag by remember { mutableStateOf(false) }
+                LaunchedEffect(activeRoute) {
+                    if (activeRoute == AppRootRoute.NOW_PLAYING_AUDIO) {
+                        nowPlayingMinimizedByDrag = false
+                    }
+                }
                 androidx.compose.animation.AnimatedVisibility(
                     visible = activeRoute == AppRootRoute.NOW_PLAYING_AUDIO,
                     enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
                         slideInVertically(tween(210, easing = FastOutSlowInEasing)) { it / 6 },
-                    exit = fadeOut(tween(150, easing = FastOutSlowInEasing)) +
-                        slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 6 },
+                    exit = if (nowPlayingMinimizedByDrag) {
+                        ExitTransition.None
+                    } else {
+                        fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                            slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 4 }
+                    },
                     modifier = Modifier.fillMaxSize()
                 ) {
                     NowPlayingAudioScreen(
                         uiState = uiState,
                         cachedThumbnailPath = uiState.playback.mediaUri?.toString()?.let { thumbnailPathsByUri[it] },
-                        onMinimize = viewModel::minimizePlayer,
+                        onMinimize = {
+                            nowPlayingMinimizedByDrag = false
+                            viewModel.minimizePlayer()
+                        },
+                        onMinimizeFromDrag = {
+                            nowPlayingMinimizedByDrag = true
+                            viewModel.minimizePlayer()
+                        },
                         onCloseMedia = viewModel::closeMedia,
                         onStop = viewModel::stopPlayback,
                         onPlayPause = viewModel::togglePlayPause,
@@ -1476,21 +1472,5 @@ private fun VesperAppRoot(
             )
         }
 
-        // One-shot background-free vector-drawing logo intro on cold app open
-        var showLaunchIntro by remember {
-            mutableStateOf(!VesperLaunchSplashState.hasPlayed && !uiState.playback.hasMedia)
-        }
-        LaunchedEffect(uiState.playback.hasMedia) {
-            if (uiState.playback.hasMedia && showLaunchIntro) {
-                VesperLaunchSplashState.hasPlayed = true
-                showLaunchIntro = false
-            }
-        }
-        if (showLaunchIntro) {
-            VesperLaunchAnimationOverlay(
-                onFinished = { showLaunchIntro = false },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
     }
 }

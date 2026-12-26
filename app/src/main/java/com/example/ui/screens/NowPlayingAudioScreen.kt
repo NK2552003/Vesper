@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -65,13 +67,16 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,6 +84,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +100,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -140,6 +147,8 @@ import com.example.ui.components.PlaylistSidePanel
 import com.example.ui.components.QuickSettingsSlideOverPanel
 import com.example.ui.components.RealTimeVisualizerView
 import com.example.ui.components.ShareCardPreviewDialog
+import com.example.ui.components.VesperBottomSheetActionRow
+import com.example.ui.components.VesperBottomSheetSectionLabel
 import com.example.ui.components.VesperIconButtonWithTooltip
 import com.example.ui.components.VesperVinylArtwork
 import com.example.ui.theme.SubtitleColorOption
@@ -148,6 +157,7 @@ import com.example.ui.theme.VesperTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -167,6 +177,7 @@ private enum class AudioStageTab {
  * - Heart / Loved toggle, Shuffle/Prev/Play-Pause/Next/Repeat transport, EQ + Bass Boost + 3D Virtualizer
  * - Swipe-down handle to minimize cleanly into the floating Mini Player
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NowPlayingAudioScreen(
     uiState: PlayerUiState,
@@ -229,7 +240,8 @@ fun NowPlayingAudioScreen(
     onNavigateToArtist: ((String) -> Unit)? = null,
     onNavigateToAlbum: ((String, String) -> Unit)? = null,
     onToggleLockScreenLyrics: (() -> Unit)? = null,
-    onPreviewLockScreenLyrics: (() -> Unit)? = null
+    onPreviewLockScreenLyrics: (() -> Unit)? = null,
+    onMinimizeFromDrag: (() -> Unit)? = null
 ) {
     val playback = uiState.playback
     val overlay = uiState.overlay
@@ -237,6 +249,7 @@ fun NowPlayingAudioScreen(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val effectiveProgressFlow = progressFlow ?: remember(playback.positionMs, playback.bufferedPositionMs, playback.durationMs) {
         MutableStateFlow(PlaybackProgress(playback.positionMs, playback.bufferedPositionMs, playback.durationMs))
     }
@@ -244,7 +257,6 @@ fun NowPlayingAudioScreen(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val hostView = LocalView.current
-    val dismissThresholdPx = remember(density) { with(density) { 108.dp.toPx() } }
     var activeTab by remember { mutableStateOf(AudioStageTab.ARTWORK) }
     // Visualizer starts HIDDEN; single-tap on album art toggles visualizer, long-press toggles full album cover!
     var showVisualizer by remember { mutableStateOf(false) }
@@ -256,19 +268,12 @@ fun NowPlayingAudioScreen(
     var showShareCardDialog by remember { mutableStateOf(false) }
     var shareCardInitialLine by remember { mutableStateOf<String?>(null) }
     var showAppearanceDialog by remember { mutableStateOf(false) }
+    var showMoreOptionsSheet by remember { mutableStateOf(false) }
 
-    // Interactive slide-down minimize offset shared by top grabber AND album art cover
-    var rawDismissDragPx by remember { mutableFloatStateOf(0f) }
-    var isDraggingToDismiss by remember { mutableStateOf(false) }
-    val animatedDismissDragPx by animateFloatAsState(
-        targetValue = if (isDraggingToDismiss) rawDismissDragPx else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "now_playing_dismiss_drag_y"
-    )
-    val effectiveDismissDragPx = if (isDraggingToDismiss) rawDismissDragPx else animatedDismissDragPx
+    // Interruptible, single-source-of-truth vertical dismiss offset shared by top grabber and artwork stage.
+    // On release, animates directly from current offset to either collapsed (containerHeightPx) or expanded (0f)
+    // with zero reverse jump or double animation.
+    val dismissOffsetY = remember { Animatable(0f) }
 
     // Optional Keep Screen Awake while viewing active synced lyrics
     val keepAwakeForLyrics = activeTab == AudioStageTab.LYRICS &&
@@ -333,15 +338,63 @@ fun NowPlayingAudioScreen(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer {
-                translationY = effectiveDismissDragPx
-                val progress = (effectiveDismissDragPx / (dismissThresholdPx * 3.2f)).coerceIn(0f, 1f)
-                alpha = 1f - (progress * 0.24f)
+                translationY = dismissOffsetY.value
+                val heightPx = size.height.coerceAtLeast(1f)
+                val progress = (dismissOffsetY.value / heightPx).coerceIn(0f, 1f)
+                alpha = 1f - (progress * 0.35f)
             }
             .background(colors.background)
             .testTag("now_playing_screen")
     ) {
         val isWideLayout = maxWidth >= 720.dp
         val hasTallPortraitSpace = maxHeight >= 560.dp
+        val containerHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+        val collapseDistanceThresholdPx = minOf(
+            with(density) { 140.dp.toPx() },
+            containerHeightPx * 0.24f
+        )
+        val flingVelocityThresholdPx = with(density) { 820.dp.toPx() }
+        val cancelUpFlingVelocityPx = with(density) { 480.dp.toPx() }
+        val minFlingDragPx = with(density) { 24.dp.toPx() }
+
+        fun settleDismissDrag(velocityY: Float) {
+            val currentOffset = dismissOffsetY.value
+            val shouldCollapse = when {
+                velocityY >= flingVelocityThresholdPx && currentOffset >= minFlingDragPx -> true
+                velocityY <= -cancelUpFlingVelocityPx -> false
+                else -> currentOffset >= collapseDistanceThresholdPx
+            }
+            scope.launch {
+                if (shouldCollapse) {
+                    dismissOffsetY.animateTo(
+                        targetValue = containerHeightPx,
+                        initialVelocity = velocityY.coerceAtLeast(0f),
+                        animationSpec = if (prefs.reducedMotionEnabled) {
+                            tween(durationMillis = 120)
+                        } else {
+                            spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        }
+                    )
+                    (onMinimizeFromDrag ?: onMinimize)()
+                } else {
+                    dismissOffsetY.animateTo(
+                        targetValue = 0f,
+                        initialVelocity = velocityY.coerceAtMost(0f),
+                        animationSpec = if (prefs.reducedMotionEnabled) {
+                            tween(durationMillis = 120)
+                        } else {
+                            spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        }
+                    )
+                }
+            }
+        }
 
         // Ultra-fast diffused ambient backdrop (pre-downscaled 24x24 bitmap, zero per-frame GPU blur lag)
         Box(modifier = Modifier.fillMaxSize()) {
@@ -386,58 +439,46 @@ fun NowPlayingAudioScreen(
                         .padding(horizontal = if (isWideLayout) spacing.xl else spacing.lg),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Swipe-down grabber handle (live follow-finger drag to minimize)
+                    // Swipe-down grabber handle (follow-finger drag with velocity + direct settle)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .pointerInput(dismissThresholdPx) {
+                            .pointerInput(containerHeightPx, collapseDistanceThresholdPx) {
+                                val velocityTracker = VelocityTracker()
                                 detectVerticalDragGestures(
                                     onDragStart = {
-                                        isDraggingToDismiss = true
-                                        rawDismissDragPx = 0f
+                                        velocityTracker.resetTracking()
+                                        scope.launch { dismissOffsetY.stop() }
                                     },
                                     onDragCancel = {
-                                        isDraggingToDismiss = false
-                                        rawDismissDragPx = 0f
+                                        settleDismissDrag(velocityY = 0f)
                                     },
                                     onDragEnd = {
-                                        val shouldMinimize = rawDismissDragPx >= dismissThresholdPx
-                                        isDraggingToDismiss = false
-                                        rawDismissDragPx = 0f
-                                        if (shouldMinimize) {
-                                            onMinimize()
-                                        }
+                                        val velocityY = velocityTracker.calculateVelocity().y
+                                        settleDismissDrag(velocityY = velocityY)
                                     },
-                                    onVerticalDrag = { _, dragAmount ->
-                                        rawDismissDragPx = (rawDismissDragPx + dragAmount).coerceAtLeast(0f)
+                                    onVerticalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                        val target = (dismissOffsetY.value + dragAmount).coerceIn(0f, containerHeightPx)
+                                        scope.launch { dismissOffsetY.snapTo(target) }
                                     }
                                 )
                             }
-                            .padding(top = 6.dp, bottom = 4.dp),
+                            .padding(top = 8.dp, bottom = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(38.dp)
-                                .height(4.dp)
+                                .width(40.dp)
+                                .height(4.5.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(colors.textMuted.copy(alpha = 0.45f))
+                                .background(colors.textMuted.copy(alpha = 0.50f))
                         )
                     }
 
-                    NowPlayingTopBar(
-                        playback = playback,
-                        onMinimize = onMinimize,
-                        onOpenDrivingMode = { showDrivingMode = true },
-                        onAlbumClick = if (onNavigateToAlbum != null && playback.album.isNotBlank()) {
-                            { onNavigateToAlbum(playback.album, playback.artist) }
-                        } else null,
-                        onShareCard = {
-                            shareCardInitialLine = null
-                            showShareCardDialog = true
-                        },
-                        onOpenInfo = { onOpenSheet(ActivePlayerSheet.VIDEO_INFO) }
-                    )
+                    // Pure non-tappable content header at top (all interactive controls live at the bottom)
+                    NowPlayingTopHeader(playback = playback)
 
                     if (isWideLayout) {
                         Row(
@@ -454,27 +495,30 @@ fun NowPlayingAudioScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .pointerInput(playback.canSkipNext, playback.canSkipPrevious, dismissThresholdPx) {
+                                    .pointerInput(playback.canSkipNext, playback.canSkipPrevious, containerHeightPx) {
                                         var dragX = 0f
                                         var lockedVertical: Boolean? = null
+                                        val velocityTracker = VelocityTracker()
                                         detectDragGestures(
                                             onDragStart = {
                                                 dragX = 0f
                                                 lockedVertical = null
+                                                velocityTracker.resetTracking()
+                                                scope.launch { dismissOffsetY.stop() }
                                             },
                                             onDragCancel = {
+                                                val wasVertical = lockedVertical == true
                                                 dragX = 0f
                                                 lockedVertical = null
-                                                isDraggingToDismiss = false
-                                                rawDismissDragPx = 0f
+                                                if (wasVertical) {
+                                                    settleDismissDrag(velocityY = 0f)
+                                                }
                                             },
                                             onDragEnd = {
                                                 when (lockedVertical) {
                                                     true -> {
-                                                        val shouldMinimize = rawDismissDragPx >= dismissThresholdPx
-                                                        isDraggingToDismiss = false
-                                                        rawDismissDragPx = 0f
-                                                        if (shouldMinimize) onMinimize()
+                                                        val velocityY = velocityTracker.calculateVelocity().y
+                                                        settleDismissDrag(velocityY = velocityY)
                                                     }
                                                     false -> {
                                                         if (dragX < -90f && playback.canSkipNext) onNextTrack()
@@ -488,14 +532,12 @@ fun NowPlayingAudioScreen(
                                             onDrag = { change, dragAmount ->
                                                 if (lockedVertical == null) {
                                                     lockedVertical = abs(dragAmount.y) >= abs(dragAmount.x)
-                                                    if (lockedVertical == true) {
-                                                        isDraggingToDismiss = true
-                                                        rawDismissDragPx = 0f
-                                                    }
                                                 }
                                                 if (lockedVertical == true) {
                                                     change.consume()
-                                                    rawDismissDragPx = (rawDismissDragPx + dragAmount.y).coerceAtLeast(0f)
+                                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                                    val target = (dismissOffsetY.value + dragAmount.y).coerceIn(0f, containerHeightPx)
+                                                    scope.launch { dismissOffsetY.snapTo(target) }
                                                 } else {
                                                     change.consume()
                                                     dragX += dragAmount.x
@@ -611,6 +653,7 @@ fun NowPlayingAudioScreen(
                                         playback = playback,
                                         activeTab = activeTab,
                                         isQueueHighlighted = overlay.isPlaylistVisible,
+                                        onMinimize = onMinimize,
                                         onSelectTab = { tab ->
                                             if (tab == AudioStageTab.QUEUE) {
                                                 onTogglePlaylist()
@@ -620,7 +663,7 @@ fun NowPlayingAudioScreen(
                                         },
                                         onOpenSpeed = { onOpenSheet(ActivePlayerSheet.SPEED) },
                                         onToggleQuickSettings = onToggleQuickSettings,
-                                        onCloseMedia = onCloseMedia
+                                        onOpenMoreOptions = { showMoreOptionsSheet = true }
                                     )
                                 }
                             }
@@ -674,27 +717,30 @@ fun NowPlayingAudioScreen(
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .pointerInput(playback.canSkipNext, playback.canSkipPrevious, dismissThresholdPx) {
+                                                    .pointerInput(playback.canSkipNext, playback.canSkipPrevious, containerHeightPx) {
                                                         var dragX = 0f
                                                         var lockedVertical: Boolean? = null
+                                                        val velocityTracker = VelocityTracker()
                                                         detectDragGestures(
                                                             onDragStart = {
                                                                 dragX = 0f
                                                                 lockedVertical = null
+                                                                velocityTracker.resetTracking()
+                                                                scope.launch { dismissOffsetY.stop() }
                                                             },
                                                             onDragCancel = {
+                                                                val wasVertical = lockedVertical == true
                                                                 dragX = 0f
                                                                 lockedVertical = null
-                                                                isDraggingToDismiss = false
-                                                                rawDismissDragPx = 0f
+                                                                if (wasVertical) {
+                                                                    settleDismissDrag(velocityY = 0f)
+                                                                }
                                                             },
                                                             onDragEnd = {
                                                                 when (lockedVertical) {
                                                                     true -> {
-                                                                        val shouldMinimize = rawDismissDragPx >= dismissThresholdPx
-                                                                        isDraggingToDismiss = false
-                                                                        rawDismissDragPx = 0f
-                                                                        if (shouldMinimize) onMinimize()
+                                                                        val velocityY = velocityTracker.calculateVelocity().y
+                                                                        settleDismissDrag(velocityY = velocityY)
                                                                     }
                                                                     false -> {
                                                                         if (dragX < -90f && playback.canSkipNext) onNextTrack()
@@ -708,14 +754,12 @@ fun NowPlayingAudioScreen(
                                                             onDrag = { change, dragAmount ->
                                                                 if (lockedVertical == null) {
                                                                     lockedVertical = abs(dragAmount.y) >= abs(dragAmount.x)
-                                                                    if (lockedVertical == true) {
-                                                                        isDraggingToDismiss = true
-                                                                        rawDismissDragPx = 0f
-                                                                    }
                                                                 }
                                                                 if (lockedVertical == true) {
                                                                     change.consume()
-                                                                    rawDismissDragPx = (rawDismissDragPx + dragAmount.y).coerceAtLeast(0f)
+                                                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                                                    val target = (dismissOffsetY.value + dragAmount.y).coerceIn(0f, containerHeightPx)
+                                                                    scope.launch { dismissOffsetY.snapTo(target) }
                                                                 } else {
                                                                     change.consume()
                                                                     dragX += dragAmount.x
@@ -875,14 +919,15 @@ fun NowPlayingAudioScreen(
 
                             Spacer(modifier = Modifier.height(4.dp))
 
-                            // Bottom Utility Bar: Lyrics, Speed, EQ, Queue, Close
+                            // Bottom Utility Bar: Minimize, Lyrics, Speed, EQ, Queue, More Options
                             AppleMusicBottomToolbar(
                                 playback = playback,
                                 activeTab = activeTab,
+                                onMinimize = onMinimize,
                                 onSelectTab = { activeTab = it },
                                 onOpenSpeed = { onOpenSheet(ActivePlayerSheet.SPEED) },
                                 onToggleQuickSettings = onToggleQuickSettings,
-                                onCloseMedia = onCloseMedia
+                                onOpenMoreOptions = { showMoreOptionsSheet = true }
                             )
                         }
                     }
@@ -1048,113 +1093,127 @@ fun NowPlayingAudioScreen(
                 onDismiss = { showAppearanceDialog = false }
             )
         }
+
+        if (showMoreOptionsSheet) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { showMoreOptionsSheet = false },
+                sheetState = sheetState,
+                containerColor = colors.panel,
+                contentColor = colors.textPrimary,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    VesperBottomSheetSectionLabel(text = stringResource(R.string.now_playing_header))
+                    VesperBottomSheetActionRow(
+                        icon = Icons.Rounded.DirectionsCar,
+                        label = stringResource(R.string.cd_driving_mode),
+                        onClick = {
+                            showMoreOptionsSheet = false
+                            showDrivingMode = true
+                        },
+                        testTag = "now_playing_driving_mode_button"
+                    )
+                    if (onNavigateToAlbum != null && playback.album.isNotBlank()) {
+                        VesperBottomSheetActionRow(
+                            icon = Icons.Rounded.Album,
+                            label = playback.album,
+                            subtitle = stringResource(R.string.section_albums),
+                            onClick = {
+                                showMoreOptionsSheet = false
+                                onNavigateToAlbum(playback.album, playback.artist)
+                            },
+                            testTag = "now_playing_go_to_album_button"
+                        )
+                    }
+                    if (playback.mediaUri != null) {
+                        VesperBottomSheetActionRow(
+                            icon = Icons.Rounded.Share,
+                            label = stringResource(R.string.share_card_title),
+                            onClick = {
+                                showMoreOptionsSheet = false
+                                shareCardInitialLine = null
+                                showShareCardDialog = true
+                            },
+                            testTag = "now_playing_share_button"
+                        )
+                    }
+                    VesperBottomSheetActionRow(
+                        icon = Icons.Rounded.Palette,
+                        label = stringResource(R.string.cd_now_playing_style),
+                        onClick = {
+                            showMoreOptionsSheet = false
+                            showAppearanceDialog = true
+                        },
+                        testTag = "now_playing_sheet_style_button"
+                    )
+                    VesperBottomSheetActionRow(
+                        icon = Icons.Rounded.Info,
+                        label = stringResource(R.string.video_info_title),
+                        onClick = {
+                            showMoreOptionsSheet = false
+                            onOpenSheet(ActivePlayerSheet.VIDEO_INFO)
+                        },
+                        testTag = "now_playing_info_button"
+                    )
+                    VesperBottomSheetActionRow(
+                        icon = Icons.Rounded.Close,
+                        label = stringResource(R.string.now_playing_stop_short),
+                        destructive = true,
+                        onClick = {
+                            showMoreOptionsSheet = false
+                            onCloseMedia()
+                        },
+                        testTag = "now_playing_stop_button"
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun NowPlayingTopBar(
-    playback: PlaybackSnapshot,
-    onMinimize: () -> Unit,
-    onOpenDrivingMode: () -> Unit,
-    onAlbumClick: (() -> Unit)?,
-    onShareCard: () -> Unit,
-    onOpenInfo: () -> Unit
+private fun NowPlayingTopHeader(
+    playback: PlaybackSnapshot
 ) {
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
 
-    // Symmetric 2-left / 2-right layout keeps Album Title mathematically centered on screen
-    Box(
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .padding(vertical = spacing.xxs)
+            .padding(horizontal = spacing.lg, vertical = 4.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.align(Alignment.CenterStart)
-        ) {
-            VesperIconButtonWithTooltip(
-                icon = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = stringResource(R.string.cd_minimize_player),
-                tooltipText = stringResource(R.string.cd_minimize_player),
-                tint = colors.textPrimary,
-                onClick = onMinimize,
-                testTag = "now_playing_minimize_button"
-            )
-            VesperIconButtonWithTooltip(
-                icon = Icons.Rounded.DirectionsCar,
-                contentDescription = stringResource(R.string.cd_driving_mode),
-                tooltipText = stringResource(R.string.cd_driving_mode),
-                tint = colors.textSecondary,
-                onClick = onOpenDrivingMode,
-                testTag = "now_playing_driving_mode_button"
-            )
-        }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Text(
+            text = playback.album.ifBlank { stringResource(R.string.now_playing_header) },
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.textSecondary,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .padding(horizontal = 100.dp)
-        ) {
+                .semantics { heading() }
+                .testTag("now_playing_album_title")
+        )
+        if (playback.playlist.size > 1 && playback.currentIndex >= 0) {
             Text(
-                text = playback.album.ifBlank { stringResource(R.string.now_playing_header) },
-                style = MaterialTheme.typography.labelLarge,
-                color = if (onAlbumClick != null) colors.accent else colors.textSecondary,
+                text = stringResource(
+                    R.string.now_playing_queue_format,
+                    playback.currentIndex + 1,
+                    playback.playlist.size
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textMuted,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .then(
-                        if (onAlbumClick != null) {
-                            Modifier.clickable(role = Role.Button, onClick = onAlbumClick)
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                    .semantics { heading() }
-                    .testTag("now_playing_album_title")
-            )
-            if (playback.playlist.size > 1 && playback.currentIndex >= 0) {
-                Text(
-                    text = stringResource(
-                        R.string.now_playing_queue_format,
-                        playback.currentIndex + 1,
-                        playback.playlist.size
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textMuted,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1
-                )
-            }
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.align(Alignment.CenterEnd)
-        ) {
-            if (playback.mediaUri != null) {
-                VesperIconButtonWithTooltip(
-                    icon = Icons.Rounded.Share,
-                    contentDescription = stringResource(R.string.cd_share_media),
-                    tooltipText = stringResource(R.string.share_card_title),
-                    tint = colors.textSecondary,
-                    onClick = onShareCard,
-                    testTag = "now_playing_share_button"
-                )
-            }
-            VesperIconButtonWithTooltip(
-                icon = Icons.Rounded.Info,
-                contentDescription = stringResource(R.string.video_info_title),
-                tooltipText = stringResource(R.string.video_info_title),
-                tint = colors.textSecondary,
-                onClick = onOpenInfo,
-                testTag = "now_playing_info_button"
+                maxLines = 1
             )
         }
     }
@@ -1753,10 +1812,11 @@ private fun NowPlayingTransportRow(
 private fun AppleMusicBottomToolbar(
     playback: PlaybackSnapshot,
     activeTab: AudioStageTab,
+    onMinimize: () -> Unit,
     onSelectTab: (AudioStageTab) -> Unit,
     onOpenSpeed: () -> Unit,
     onToggleQuickSettings: () -> Unit,
-    onCloseMedia: () -> Unit,
+    onOpenMoreOptions: () -> Unit,
     isQueueHighlighted: Boolean = false
 ) {
     val colors = VesperTheme.colors
@@ -1765,10 +1825,23 @@ private fun AppleMusicBottomToolbar(
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Lyrics toggle (Apple Music bottom-left style)
+        // Minimize to Mini Player (bottom-left thumb reach)
+        IconButton(
+            onClick = onMinimize,
+            modifier = Modifier.testTag("now_playing_minimize_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.cd_minimize_player),
+                tint = colors.textPrimary,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+
+        // Lyrics toggle
         IconButton(
             onClick = { onSelectTab(if (lyricsActive) AudioStageTab.ARTWORK else AudioStageTab.LYRICS) },
             modifier = Modifier.testTag("now_playing_lyrics_button")
@@ -1777,7 +1850,7 @@ private fun AppleMusicBottomToolbar(
                 imageVector = if (lyricsActive) Icons.Rounded.Album else Icons.Rounded.Lyrics,
                 contentDescription = stringResource(R.string.lyrics_toggle_cd),
                 tint = if (lyricsActive || playback.lyrics != null) colors.accent else colors.textSecondary,
-                modifier = Modifier.size(23.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
 
@@ -1788,12 +1861,12 @@ private fun AppleMusicBottomToolbar(
             color = colors.panelElevated.copy(alpha = 0.65f),
             contentColor = colors.textPrimary,
             modifier = Modifier
-                .heightIn(min = 48.dp)
+                .heightIn(min = 44.dp)
                 .testTag("now_playing_speed_button")
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Text(
                     text = stringResource(R.string.speed_format, formatSpeedLabel(playback.playbackSpeed)),
@@ -1810,13 +1883,13 @@ private fun AppleMusicBottomToolbar(
             color = if (playback.equalizer.enabled) colors.accentContainer else colors.panelElevated.copy(alpha = 0.65f),
             contentColor = if (playback.equalizer.enabled) colors.onAccentContainer else colors.textPrimary,
             modifier = Modifier
-                .heightIn(min = 48.dp)
+                .heightIn(min = 44.dp)
                 .testTag("now_playing_eq_button")
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Equalizer,
@@ -1831,7 +1904,7 @@ private fun AppleMusicBottomToolbar(
             }
         }
 
-        // Inline Queue toggle (Apple Music bottom-right style)
+        // Inline Queue toggle
         IconButton(
             onClick = { onSelectTab(if (queueActive) AudioStageTab.ARTWORK else AudioStageTab.QUEUE) },
             modifier = Modifier.testTag("now_playing_inline_queue_button")
@@ -1840,20 +1913,20 @@ private fun AppleMusicBottomToolbar(
                 imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                 contentDescription = stringResource(R.string.cd_playlist),
                 tint = if (queueActive) colors.accent else colors.textSecondary,
-                modifier = Modifier.size(23.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
 
-        // Close / Stop button
+        // Bottom options sheet trigger (Driving Mode, Share Card, Album, Style, Track Info, Stop)
         IconButton(
-            onClick = onCloseMedia,
-            modifier = Modifier.testTag("now_playing_stop_button")
+            onClick = onOpenMoreOptions,
+            modifier = Modifier.testTag("now_playing_more_button")
         ) {
             Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = stringResource(R.string.now_playing_stop_short),
+                imageVector = Icons.Rounded.MoreHoriz,
+                contentDescription = stringResource(R.string.cd_item_options),
                 tint = colors.textSecondary,
-                modifier = Modifier.size(21.dp)
+                modifier = Modifier.size(23.dp)
             )
         }
     }

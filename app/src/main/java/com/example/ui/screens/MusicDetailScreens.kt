@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -40,21 +39,18 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.Reorder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,10 +79,15 @@ import com.example.ui.components.MusicActionPillRow
 import com.example.ui.components.MusicTrackRow
 import com.example.ui.components.PlaylistCollageArtwork
 import com.example.ui.components.SheetDragHandle
+import com.example.ui.components.VesperBottomFloatingBar
 import com.example.ui.components.VesperEmptyStateView
-import com.example.ui.components.VesperFloatingGlassHeader
+import com.example.ui.components.VesperFloatingCapsuleBar
+import com.example.ui.components.VesperFloatingCapsuleIconButton
 import com.example.ui.components.formatCollectionDuration
 import com.example.ui.components.genreAccentColor
+import com.example.ui.components.rememberFloatingChromeVisible
+import com.example.ui.components.vesperMediaCardShape
+import com.example.ui.components.vesperShellBottomOffset
 import com.example.ui.theme.VesperTheme
 
 /**
@@ -111,18 +112,12 @@ fun AlbumDetailScreen(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val listState = rememberLazyListState()
-    val isScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 120 }
-    }
+    val chromeVisible = rememberFloatingChromeVisible(listState)
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomPad = when {
-        hasLeftSidebar && hasMiniPlayer -> 112.dp + navBottom
-        hasLeftSidebar -> spacing.xl + navBottom
-        hasMiniPlayer -> 184.dp + navBottom
-        else -> 108.dp + navBottom
-    }
+    val shellOffset = vesperShellBottomOffset(hasLeftSidebar = hasLeftSidebar, hasMiniPlayer = hasMiniPlayer)
+    val bottomPad = navBottom + shellOffset + 84.dp
 
     Box(
         modifier = modifier
@@ -145,7 +140,7 @@ fun AlbumDetailScreen(
 
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(top = statusTop + 68.dp, bottom = bottomPad),
+                contentPadding = PaddingValues(top = statusTop + 20.dp, bottom = bottomPad),
                 modifier = Modifier.fillMaxSize()
             ) {
                 item {
@@ -272,24 +267,12 @@ fun AlbumDetailScreen(
             }
         }
 
-        VesperFloatingGlassHeader(
-            title = if (isScrolled) detail?.album?.title.orEmpty() else "",
-            isScrolled = isScrolled,
-            leadingIsIconButton = true,
-            leading = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("album_detail_back")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = colors.textPrimary
-                    )
-                }
-            },
-            headerTestTag = "album_detail_header",
-            modifier = Modifier.align(Alignment.TopCenter)
+        VesperBottomFloatingBar(
+            visible = chromeVisible,
+            bottomExtraPadding = shellOffset,
+            onBack = onBack,
+            backTestTag = "album_detail_back",
+            modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 }
@@ -316,18 +299,12 @@ fun ArtistDetailScreen(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val listState = rememberLazyListState()
-    val isScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 120 }
-    }
+    val chromeVisible = rememberFloatingChromeVisible(listState)
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomPad = when {
-        hasLeftSidebar && hasMiniPlayer -> 112.dp + navBottom
-        hasLeftSidebar -> spacing.xl + navBottom
-        hasMiniPlayer -> 184.dp + navBottom
-        else -> 108.dp + navBottom
-    }
+    val shellOffset = vesperShellBottomOffset(hasLeftSidebar = hasLeftSidebar, hasMiniPlayer = hasMiniPlayer)
+    val bottomPad = navBottom + shellOffset + 84.dp
 
     Box(
         modifier = modifier
@@ -347,7 +324,7 @@ fun ArtistDetailScreen(
             val artist = detail.artist
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(top = statusTop + 68.dp, bottom = bottomPad),
+                contentPadding = PaddingValues(top = statusTop + 20.dp, bottom = bottomPad),
                 modifier = Modifier.fillMaxSize()
             ) {
                 item {
@@ -445,13 +422,15 @@ fun ArtistDetailScreen(
                                     text = latest.title,
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = colors.textPrimary,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "${latest.trackCount} songs • ${formatCollectionDuration(latest.totalDurationMs)}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textSecondary
+                                    color = colors.textSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -524,7 +503,7 @@ fun ArtistDetailScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .width(108.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(vesperMediaCardShape(14.dp))
                                         .clickable { onOpenArtist(similar.id) }
                                         .padding(4.dp)
                                 ) {
@@ -538,7 +517,8 @@ fun ArtistDetailScreen(
                                         text = similar.name,
                                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                         color = colors.textPrimary,
-                                        maxLines = 1,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -549,20 +529,12 @@ fun ArtistDetailScreen(
             }
         }
 
-        VesperFloatingGlassHeader(
-            title = if (isScrolled) detail?.artist?.name.orEmpty() else "",
-            isScrolled = isScrolled,
-            leadingIsIconButton = true,
-            leading = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("artist_detail_back")
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.cd_back), tint = colors.textPrimary)
-                }
-            },
-            headerTestTag = "artist_detail_header",
-            modifier = Modifier.align(Alignment.TopCenter)
+        VesperBottomFloatingBar(
+            visible = chromeVisible,
+            bottomExtraPadding = shellOffset,
+            onBack = onBack,
+            backTestTag = "artist_detail_back",
+            modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 }
@@ -593,9 +565,7 @@ fun PlaylistDetailScreen(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val listState = rememberLazyListState()
-    val isScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 120 }
-    }
+    val chromeVisible = rememberFloatingChromeVisible(listState)
 
     var isReorderMode by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
@@ -604,12 +574,8 @@ fun PlaylistDetailScreen(
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomPad = when {
-        hasLeftSidebar && hasMiniPlayer -> 112.dp + navBottom
-        hasLeftSidebar -> spacing.xl + navBottom
-        hasMiniPlayer -> 184.dp + navBottom
-        else -> 108.dp + navBottom
-    }
+    val shellOffset = vesperShellBottomOffset(hasLeftSidebar = hasLeftSidebar, hasMiniPlayer = hasMiniPlayer)
+    val bottomPad = navBottom + shellOffset + 84.dp
 
     Box(
         modifier = modifier
@@ -628,7 +594,7 @@ fun PlaylistDetailScreen(
         } else {
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(top = statusTop + 68.dp, bottom = bottomPad),
+                contentPadding = PaddingValues(top = statusTop + 20.dp, bottom = bottomPad),
                 modifier = Modifier.fillMaxSize()
             ) {
                 item {
@@ -770,36 +736,33 @@ fun PlaylistDetailScreen(
             }
         }
 
-        VesperFloatingGlassHeader(
-            title = if (isScrolled) playlist?.name.orEmpty() else "",
-            isScrolled = isScrolled,
-            leadingIsIconButton = true,
-            leading = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("playlist_detail_back")
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.cd_back), tint = colors.textPrimary)
-                }
-            },
-            actions = {
-                if (playlist != null && !playlist.isSmart) {
-                    IconButton(
-                        onClick = { showEditDialog = true },
-                        modifier = Modifier.testTag("playlist_edit_button")
-                    ) {
-                        Icon(Icons.Rounded.Edit, stringResource(R.string.action_rename_playlist), tint = colors.textPrimary, modifier = Modifier.size(21.dp))
-                    }
-                    IconButton(
-                        onClick = { showDeleteConfirm = true },
-                        modifier = Modifier.testTag("playlist_delete_button")
-                    ) {
-                        Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.action_delete_playlist), tint = colors.error, modifier = Modifier.size(21.dp))
+        VesperBottomFloatingBar(
+            visible = chromeVisible,
+            bottomExtraPadding = shellOffset,
+            onBack = onBack,
+            backTestTag = "playlist_detail_back",
+            trailing = if (playlist != null && !playlist.isSmart) {
+                {
+                    VesperFloatingCapsuleBar {
+                        VesperFloatingCapsuleIconButton(
+                            icon = Icons.Rounded.Edit,
+                            contentDescription = stringResource(R.string.action_rename_playlist),
+                            onClick = { showEditDialog = true },
+                            testTag = "playlist_edit_button"
+                        )
+                        VesperFloatingCapsuleIconButton(
+                            icon = Icons.Rounded.DeleteOutline,
+                            contentDescription = stringResource(R.string.action_delete_playlist),
+                            tint = colors.error,
+                            onClick = { showDeleteConfirm = true },
+                            testTag = "playlist_delete_button"
+                        )
                     }
                 }
+            } else {
+                null
             },
-            headerTestTag = "playlist_detail_header",
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 
@@ -818,29 +781,65 @@ fun PlaylistDetailScreen(
     }
 
     if (showDeleteConfirm && playlist != null) {
-        AlertDialog(
+        val deleteSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
             onDismissRequest = { showDeleteConfirm = false },
+            sheetState = deleteSheetState,
             containerColor = colors.panel,
-            title = { Text("Delete \"${playlist.name}\"?", color = colors.textPrimary) },
-            text = { Text("Your audio files remain safe on device storage.", color = colors.textSecondary) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirm = false
-                        onDeletePlaylist()
-                        onBack()
-                    },
-                    modifier = Modifier.testTag("confirm_delete_playlist_button")
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = { SheetDragHandle() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.lg)
+                    .padding(bottom = spacing.xl),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Delete \"${playlist.name}\"?",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = "Your audio files remain safe on device storage.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Delete", color = colors.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                    TextButton(
+                        onClick = { showDeleteConfirm = false },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
+                    }
+                    Button(
+                        onClick = {
+                            showDeleteConfirm = false
+                            onDeletePlaylist()
+                            onBack()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.error,
+                            contentColor = colors.onAccent
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("confirm_delete_playlist_button")
+                    ) {
+                        Text("Delete")
+                    }
                 }
             }
-        )
+        }
     }
 
     if (showAddTracksSheet && playlist != null) {
@@ -943,18 +942,12 @@ fun GenreDetailScreen(
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
     val listState = rememberLazyListState()
-    val isScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 96 }
-    }
+    val chromeVisible = rememberFloatingChromeVisible(listState)
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomPad = when {
-        hasLeftSidebar && hasMiniPlayer -> 112.dp + navBottom
-        hasLeftSidebar -> spacing.xl + navBottom
-        hasMiniPlayer -> 184.dp + navBottom
-        else -> 108.dp + navBottom
-    }
+    val shellOffset = vesperShellBottomOffset(hasLeftSidebar = hasLeftSidebar, hasMiniPlayer = hasMiniPlayer)
+    val bottomPad = navBottom + shellOffset + 84.dp
 
     Box(
         modifier = modifier
@@ -975,7 +968,7 @@ fun GenreDetailScreen(
             val accent = genreAccentColor(genre.accentSeed)
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(top = statusTop + 68.dp, bottom = bottomPad),
+                contentPadding = PaddingValues(top = statusTop + 20.dp, bottom = bottomPad),
                 modifier = Modifier.fillMaxSize()
             ) {
                 item {
@@ -1036,13 +1029,20 @@ fun GenreDetailScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .width(104.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(vesperMediaCardShape(14.dp))
                                         .clickable { onOpenArtist(artist.id) }
                                         .padding(4.dp)
                                 ) {
                                     ArtistAvatarBox(artist.primaryArtworkPath, artist.name, Modifier.size(92.dp))
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    Text(artist.name, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = artist.name,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textPrimary,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -1063,20 +1063,12 @@ fun GenreDetailScreen(
             }
         }
 
-        VesperFloatingGlassHeader(
-            title = if (isScrolled) detail?.genre?.name.orEmpty() else "",
-            isScrolled = isScrolled,
-            leadingIsIconButton = true,
-            leading = {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("genre_detail_back")
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.cd_back), tint = colors.textPrimary)
-                }
-            },
-            headerTestTag = "genre_detail_header",
-            modifier = Modifier.align(Alignment.TopCenter)
+        VesperBottomFloatingBar(
+            visible = chromeVisible,
+            bottomExtraPadding = shellOffset,
+            onBack = onBack,
+            backTestTag = "genre_detail_back",
+            modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 }

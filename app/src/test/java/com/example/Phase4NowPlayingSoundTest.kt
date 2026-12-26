@@ -403,14 +403,18 @@ class Phase4NowPlayingSoundTest {
             }
         }
 
-        // Tappable Album & Artist links
-        composeTestRule.onNodeWithTag("now_playing_album_title").performClick()
+        // Bottom More Options sheet exposes Go to Album & Driving Mode (top header is non-tappable)
+        composeTestRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("now_playing_go_to_album_button").performClick()
         assertEquals("Endless Summer" to "The Midnight", openedAlbum)
 
         composeTestRule.onNodeWithTag("now_playing_artist_link").performClick()
         assertEquals("The Midnight", openedArtist)
 
-        // Open Driving Mode from top bar and close it
+        // Open Driving Mode from bottom More Options sheet and close it
+        composeTestRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("now_playing_driving_mode_button").performClick()
         composeTestRule.onNodeWithTag("driving_mode_overlay").assertIsDisplayed()
         composeTestRule.onNodeWithTag("driving_mode_exit_button").performClick()

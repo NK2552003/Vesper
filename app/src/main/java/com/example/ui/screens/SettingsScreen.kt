@@ -29,8 +29,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Check
@@ -43,22 +43,22 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,7 +80,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.statusBarsPadding
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.NowPlayingLayoutStyle
@@ -94,8 +93,12 @@ import com.example.playback.ReverbPreset
 import com.example.playback.SleepTimerOption
 import com.example.playback.formatSpeedLabel
 import com.example.ui.components.SegmentedToggleOption
-import com.example.ui.components.VesperFloatingGlassHeader
+import com.example.ui.components.VesperBottomSheetActionRow
+import com.example.ui.components.VesperFloatingBackButton
+import com.example.ui.components.VesperFloatingReveal
 import com.example.ui.components.VesperSegmentedToggleGroup
+import com.example.ui.components.VesperTopTitleHeader
+import com.example.ui.components.rememberFloatingChromeVisible
 import com.example.ui.components.rememberVesperBackdropState
 import com.example.ui.components.vesperBackdropSource
 import com.example.ui.theme.AccentOption
@@ -127,6 +130,7 @@ data class SettingsStorageSummary(
  * 5. Storage (live cache/index/history breakdown + real cleanup actions)
  * 6. About & Licenses (app version, privacy statement, open-source license attributions)
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     preferences: UserPreferences,
@@ -193,9 +197,7 @@ fun SettingsScreen(
 
     val settingsScrollState = rememberScrollState()
     val backdropState = rememberVesperBackdropState()
-    val isHeaderScrolled by remember {
-        derivedStateOf { settingsScrollState.value > 12 }
-    }
+    val backButtonVisible by rememberFloatingChromeVisible(settingsScrollState)
     var showDeleteAllConfirm by remember { mutableStateOf(false) }
 
     BackHandler(enabled = handleBack, onBack = onBack)
@@ -216,10 +218,13 @@ fun SettingsScreen(
                 .padding(horizontal = spacing.screenMargin),
             verticalArrangement = Arrangement.spacedBy(spacing.sectionSpacing)
         ) {
-            Spacer(
-                modifier = Modifier
-                    .statusBarsPadding()
-                    .height(80.dp)
+            // Pure non-tappable Apple-style top title header
+            VesperTopTitleHeader(
+                title = stringResource(R.string.settings_title),
+                subtitle = stringResource(R.string.settings_subtitle),
+                maxWidth = 760.dp,
+                horizontalPadding = 0.dp,
+                headerTestTag = "settings_floating_header"
             )
 
             // 1. Playback Section
@@ -1198,73 +1203,79 @@ fun SettingsScreen(
                 }
             }
 
-            // Clearance above the floating iOS 27 Glass Dock + optional Mini Player bar
-            Spacer(modifier = Modifier.height(if (hasMiniPlayer) 184.dp else 104.dp))
+            // Generous bottom clearance above the floating circular back button and safe area
+            Spacer(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .height(if (hasMiniPlayer) 184.dp else 104.dp)
+            )
         }
 
-        // Compact top header (clean with sub-heading at top, floating blur pill when scrolled)
-        VesperFloatingGlassHeader(
-            title = stringResource(R.string.settings_title),
-            subtitle = stringResource(R.string.settings_subtitle),
-            isScrolled = isHeaderScrolled,
-            backdropState = backdropState,
-            maxWidth = 760.dp,
-            leadingIsIconButton = showBackButton,
-            leading = if (showBackButton) {
-                {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("settings_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back_home),
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            } else null,
-            headerTestTag = "settings_floating_header",
-            modifier = Modifier.align(Alignment.TopCenter)
-        )
+        // Separate floating circular back button at bottom-left styled to match the Glass Dock
+        if (showBackButton) {
+            VesperFloatingReveal(
+                visible = backButtonVisible,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .navigationBarsPadding()
+                    .padding(
+                        start = spacing.screenMargin,
+                        bottom = if (hasMiniPlayer) 88.dp else 16.dp
+                    )
+            ) {
+                VesperFloatingBackButton(
+                    onClick = onBack,
+                    backdropState = backdropState,
+                    testTag = "settings_back_button"
+                )
+            }
+        }
 
         if (showDeleteAllConfirm) {
-            AlertDialog(
+            ModalBottomSheet(
                 onDismissRequest = { showDeleteAllConfirm = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                 containerColor = colors.panel,
-                titleContentColor = colors.textPrimary,
-                textContentColor = colors.textSecondary,
-                modifier = Modifier.testTag("settings_delete_all_confirm_dialog"),
-                title = {
+                contentColor = colors.textPrimary,
+                modifier = Modifier.testTag("settings_delete_all_confirm_dialog")
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = spacing.screenMargin, vertical = 12.dp)
+                ) {
                     Text(
                         text = stringResource(R.string.settings_delete_all_confirm_title),
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
                     )
-                },
-                text = {
-                    Text(text = stringResource(R.string.settings_delete_all_confirm_body))
-                },
-                confirmButton = {
-                    TextButton(
+                    Text(
+                        text = stringResource(R.string.settings_delete_all_confirm_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    VesperBottomSheetActionRow(
+                        icon = Icons.Rounded.DeleteOutline,
+                        label = stringResource(R.string.settings_action_delete_all_data),
+                        destructive = true,
                         onClick = {
                             showDeleteAllConfirm = false
                             onDeleteAllAppData()
                         },
-                        modifier = Modifier.testTag("settings_delete_all_confirm_button")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_action_delete_all_data),
-                            color = colors.error
-                        )
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDeleteAllConfirm = false }) {
-                        Text(stringResource(R.string.action_cancel), color = colors.textSecondary)
-                    }
+                        testTag = "settings_delete_all_confirm_button"
+                    )
+                    VesperBottomSheetActionRow(
+                        icon = Icons.Rounded.Close,
+                        label = stringResource(R.string.action_cancel),
+                        onClick = { showDeleteAllConfirm = false }
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
-            )
+            }
         }
     }
 }
