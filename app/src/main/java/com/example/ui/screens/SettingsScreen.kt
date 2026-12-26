@@ -831,40 +831,14 @@ private fun SelectionChip(
     testTag: String
 ) {
     val colors = VesperTheme.colors
-    val spacing = VesperTheme.spacing
-    val interactionSource = remember(testTag) { MutableInteractionSource() }
-    val shape = RoundedCornerShape(spacing.chipRadius)
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .semantics { semanticsSelected = selected }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.RadioButton,
-                onClick = onClick
-            )
-            .testTag(testTag)
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .heightIn(min = 34.dp)
-                .clip(shape)
-                .background(if (selected) colors.accent else colors.panelElevated)
-                .indication(interactionSource, ripple(bounded = true, color = colors.accent))
-                .padding(horizontal = 14.dp, vertical = 6.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (selected) colors.onAccent else colors.textPrimary,
-                maxLines = 1
-            )
-        }
-    }
+    com.example.ui.components.VesperFilterPill(
+        label = label,
+        selected = selected,
+        onClick = onClick,
+        testTag = testTag,
+        unselectedContainerColor = colors.panelElevated,
+        showUnselectedBorder = false
+    )
 }
 
 @Composable

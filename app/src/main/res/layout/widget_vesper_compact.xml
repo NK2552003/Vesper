@@ -6,23 +6,23 @@
     android:background="@drawable/widget_vesper_bg"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingStart="10dp"
-    android:paddingEnd="8dp"
+    android:paddingStart="12dp"
+    android:paddingEnd="10dp"
     android:paddingTop="8dp"
     android:paddingBottom="8dp">
 
     <ImageView
         android:id="@+id/widget_compact_artwork"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
         android:contentDescription="@string/cd_widget_artwork"
         android:scaleType="centerCrop"
-        android:src="@drawable/ic_splash_logo" />
+        android:src="@drawable/ic_widget_vinyl_preview" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="10dp"
+        android:layout_marginStart="12dp"
         android:layout_marginEnd="6dp"
         android:layout_weight="1"
         android:orientation="vertical">
@@ -32,22 +32,26 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
+            android:letterSpacing="-0.01"
             android:maxLines="1"
             android:text="@string/app_name"
-            android:textColor="#FFF7F7FA"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:textColor="#FFF9FAFC"
+            android:textSize="14.5sp" />
 
         <TextView
             android:id="@+id/widget_compact_subtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
+            android:layout_marginTop="3dp"
             android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:includeFontPadding="false"
             android:maxLines="1"
             android:text="@string/widget_ready_subtitle"
-            android:textColor="#A8F7F7FA"
-            android:textSize="11sp" />
+            android:textColor="#B8E6E8F0"
+            android:textSize="11.5sp" />
     </LinearLayout>
 
     <ImageButton

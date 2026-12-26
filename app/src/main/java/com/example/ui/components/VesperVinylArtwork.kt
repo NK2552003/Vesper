@@ -105,21 +105,21 @@ fun VesperVinylArtwork(
         onDispose { pausedAngle = rotationDegrees }
     }
 
-    // Smoothly slide vinyl out on the right in vinyl mode, or retract cleanly behind cover in fullCoverMode
-    val discExtendFraction by animateFloatAsState(
-        targetValue = if (fullCoverMode) 0f else 1f,
+    // Smoothly animate vinyl disc reveal:
+    // - Playing: 25% of disc revealed past the album jacket's right edge
+    // - Paused: gently tucked back to 8% (5–10% resting peek)
+    // - Full Cover Mode (long press): 0% (retracted cleanly behind centered square jacket)
+    val discPeekRatio by animateFloatAsState(
+        targetValue = when {
+            fullCoverMode -> 0f
+            isPlaying -> 0.25f
+            else -> 0.08f
+        },
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
+            dampingRatio = 0.84f,
+            stiffness = Spring.StiffnessLow
         ),
-        label = "vinyl_disc_extend"
-    )
-
-    // Center jacket horizontally when fullCoverMode = true; shift gently left when vinyl peeks right
-    val jacketCenterBias by animateFloatAsState(
-        targetValue = if (fullCoverMode) 1f else 0f,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        label = "jacket_center_bias"
+        label = "vinyl_disc_peek_ratio"
     )
 
     val clickModifier = if (onTap != null || onLongPress != null) {
@@ -150,19 +150,15 @@ fun VesperVinylArtwork(
         val discSize = jacketSize * 0.90f
         val discSizePx = jacketSizePx * 0.90f
 
-        // Compute horizontal positions so the pair is optically balanced in both modes
-        val pairWidthPx = jacketSizePx + (discSizePx * 0.34f * discExtendFraction)
-        val leftBasePx = ((totalWidthPx - pairWidthPx) / 2f).coerceAtLeast(0f)
-        val centeredJacketPx = ((totalWidthPx - jacketSizePx) / 2f).coerceAtLeast(0f)
-        val jacketLeftPx = leftBasePx + (centeredJacketPx - leftBasePx) * jacketCenterBias
+        // Optically center the jacket + revealed disc silhouette across 0%, 8%, and 25% states
+        val pairWidthPx = jacketSizePx + (discSizePx * discPeekRatio)
+        val jacketLeftPx = ((totalWidthPx - pairWidthPx) / 2f).coerceAtLeast(0f)
 
-        // Disc peeks smoothly out to the right of the album jacket
-        val discTuckedLeftPx = jacketLeftPx + (jacketSizePx - discSizePx) / 2f
-        val discExtendedLeftPx = jacketLeftPx + jacketSizePx - (discSizePx * 0.64f)
-        val discLeftPx = discTuckedLeftPx + (discExtendedLeftPx - discTuckedLeftPx) * discExtendFraction
+        // Exact right-edge reveal: right edge of disc sits at jacketRight + (discSize * discPeekRatio)
+        val discLeftPx = jacketLeftPx + jacketSizePx - (discSizePx * (1f - discPeekRatio))
 
         // 1. Rotating Grooved Black Vinyl LP Disc peeking out behind the right edge of the jacket
-        if (discExtendFraction > 0.01f) {
+        if (discPeekRatio > 0.005f) {
             Box(
                 modifier = Modifier
                     .offset { IntOffset(discLeftPx.roundToInt(), 0) }

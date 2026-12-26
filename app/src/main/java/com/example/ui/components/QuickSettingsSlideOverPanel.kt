@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Tune
@@ -111,7 +112,8 @@ fun QuickSettingsSlideOverPanel(
     onVirtualizerChange: (Int) -> Unit = {},
     onToggleVideoMirror: (() -> Unit)? = null,
     onCaptureScreenshot: (() -> Unit)? = null,
-    onPlayAsAudio: (() -> Unit)? = null
+    onPlayAsAudio: (() -> Unit)? = null,
+    onShareMedia: (() -> Unit)? = null
 ) {
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
@@ -201,74 +203,76 @@ fun QuickSettingsSlideOverPanel(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(spacing.md)
                     ) {
-                        // 0. Pro Video Tools (Mirror, Screenshot, Play as Audio)
+                        // 0. Pro Video Tools (Mirror, Screenshot, Play as Audio, Share Media)
                         if (
                             playback.mediaKind != MediaKind.AUDIO &&
-                            (onToggleVideoMirror != null || onCaptureScreenshot != null || onPlayAsAudio != null)
+                            (onToggleVideoMirror != null || onCaptureScreenshot != null || onPlayAsAudio != null || onShareMedia != null)
                         ) {
                             QuickSettingsSectionCard(
                                 icon = Icons.Rounded.Tune,
                                 title = stringResource(R.string.qs_pro_video_tools)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (onToggleVideoMirror != null) {
-                                        FilledTonalButton(
-                                            onClick = onToggleVideoMirror,
-                                            shape = RoundedCornerShape(999.dp),
-                                            colors = ButtonDefaults.filledTonalButtonColors(
-                                                containerColor = if (playback.isVideoMirrored) colors.accent else colors.panelElevated,
-                                                contentColor = if (playback.isVideoMirrored) colors.onAccent else colors.textPrimary
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .testTag("qs_video_mirror_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Flip,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = stringResource(R.string.qs_mirror_video),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                maxLines = 1
-                                            )
+                                if (onToggleVideoMirror != null || onCaptureScreenshot != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (onToggleVideoMirror != null) {
+                                            FilledTonalButton(
+                                                onClick = onToggleVideoMirror,
+                                                shape = RoundedCornerShape(999.dp),
+                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = if (playback.isVideoMirrored) colors.accent else colors.panelElevated,
+                                                    contentColor = if (playback.isVideoMirrored) colors.onAccent else colors.textPrimary
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("qs_video_mirror_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Flip,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = stringResource(R.string.qs_mirror_video),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    maxLines = 1
+                                                )
+                                            }
                                         }
-                                    }
-                                    if (onCaptureScreenshot != null) {
-                                        FilledTonalButton(
-                                            onClick = {
-                                                onDismiss()
-                                                onCaptureScreenshot()
-                                            },
-                                            shape = RoundedCornerShape(999.dp),
-                                            colors = ButtonDefaults.filledTonalButtonColors(
-                                                containerColor = colors.panelElevated,
-                                                contentColor = colors.textPrimary
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .testTag("qs_video_screenshot_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PhotoCamera,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = stringResource(R.string.qs_screenshot),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                maxLines = 1
-                                            )
+                                        if (onCaptureScreenshot != null) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    onDismiss()
+                                                    onCaptureScreenshot()
+                                                },
+                                                shape = RoundedCornerShape(999.dp),
+                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = colors.panelElevated,
+                                                    contentColor = colors.textPrimary
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("qs_video_screenshot_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PhotoCamera,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = stringResource(R.string.qs_screenshot),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    maxLines = 1
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -297,6 +301,36 @@ fun QuickSettingsSlideOverPanel(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = stringResource(R.string.qs_play_as_audio),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                if (onShareMedia != null) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            onDismiss()
+                                            onShareMedia()
+                                        },
+                                        shape = RoundedCornerShape(999.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = colors.panelElevated,
+                                            contentColor = colors.textPrimary
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("qs_share_media_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Share,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.qs_share_media),
                                             style = MaterialTheme.typography.labelLarge,
                                             maxLines = 1
                                         )
@@ -805,26 +839,10 @@ private fun QuickChoicePill(
     onClick: () -> Unit,
     testTag: String
 ) {
-    val colors = VesperTheme.colors
-    Surface(
+    VesperFilterPill(
+        label = label,
+        selected = selected,
         onClick = onClick,
-        shape = RoundedCornerShape(999.dp),
-        color = if (selected) colors.accent else colors.panelElevated,
-        contentColor = if (selected) colors.onAccent else colors.textPrimary,
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .semantics { semanticsSelected = selected }
-            .testTag(testTag)
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1
-            )
-        }
-    }
+        testTag = testTag
+    )
 }

@@ -6,7 +6,10 @@
     android:background="@drawable/widget_vesper_bg"
     android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:paddingStart="15dp"
+    android:paddingEnd="14dp"
+    android:paddingTop="13dp"
+    android:paddingBottom="13dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -20,7 +23,7 @@
             android:layout_height="54dp"
             android:contentDescription="@string/cd_widget_artwork"
             android:scaleType="centerCrop"
-            android:src="@drawable/ic_splash_logo" />
+            android:src="@drawable/ic_widget_vinyl_preview" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -31,15 +34,29 @@
             android:orientation="vertical">
 
             <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.14"
+                android:maxLines="1"
+                android:text="@string/widget_brand_badge"
+                android:textColor="#E6D6A64E"
+                android:textSize="9sp" />
+
+            <TextView
                 android:id="@+id/widget_hub_title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.01"
                 android:maxLines="1"
                 android:text="@string/app_name"
-                android:textColor="#FFF7F7FA"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:textColor="#FFF9FAFC"
+                android:textSize="14.5sp" />
 
             <TextView
                 android:id="@+id/widget_hub_subtitle"
@@ -47,10 +64,12 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/widget_ready_subtitle"
-                android:textColor="#A8F7F7FA"
-                android:textSize="11sp" />
+                android:textColor="#B8E6E8F0"
+                android:textSize="11.5sp" />
 
             <ProgressBar
                 android:id="@+id/widget_hub_progress"
@@ -60,7 +79,7 @@
                 android:layout_marginTop="6dp"
                 android:max="1000"
                 android:progress="0"
-                android:progressBackgroundTint="#33FFFFFF"
+                android:progressBackgroundTint="#2EFFFFFF"
                 android:progressTint="#FFD6A64E" />
         </LinearLayout>
 
@@ -112,12 +131,14 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="3dp"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/widget_action_shuffle"
-                android:textColor="#E6F7F7FA"
-                android:textSize="10sp" />
+                android:textColor="#EDF7F7FA"
+                android:textSize="10.5sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -140,12 +161,14 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="3dp"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/widget_action_loved"
-                android:textColor="#E6F7F7FA"
-                android:textSize="10sp" />
+                android:textColor="#EDF7F7FA"
+                android:textSize="10.5sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -168,12 +191,14 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="3dp"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/widget_action_videos"
-                android:textColor="#E6F7F7FA"
-                android:textSize="10sp" />
+                android:textColor="#EDF7F7FA"
+                android:textSize="10.5sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -195,12 +220,14 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="3dp"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/widget_action_open"
-                android:textColor="#E6F7F7FA"
-                android:textSize="10sp" />
+                android:textColor="#EDF7F7FA"
+                android:textSize="10.5sp" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

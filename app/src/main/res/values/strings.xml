@@ -476,4 +476,12 @@
     <string name="widget_action_open">Library</string>
     <string name="cd_shuffle_toggle">Toggle shuffle</string>
     <string name="cd_repeat_toggle">Cycle repeat mode</string>
+    <string name="library_action_share">Share</string>
+    <string name="qs_share_media">Share</string>
+    <string name="view_mode_grid">Grid</string>
+    <string name="view_mode_list">List</string>
+    <string name="view_mode_tiles">Tiles</string>
+    <string name="widget_brand_badge">VESPER</string>
+    <string name="widget_preview_title">Midnight Horizon</string>
+    <string name="widget_preview_subtitle">Vesper Studio • 24-bit Lossless</string>
 </resources>

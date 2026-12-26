@@ -8,6 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
 import android.net.Uri
 import android.widget.RemoteViews
 import androidx.media3.common.Player
@@ -259,13 +264,14 @@ class VesperMediaWidgetProvider : AppWidgetProvider() {
                 0
             }
 
-            val artBitmap = snap.artworkBytes?.let { bytes ->
+            val rawArt = snap.artworkBytes?.let { bytes ->
                 runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
             } ?: runCatching {
                 LibraryRepository.renderVinylFallbackNotificationArtwork()?.let { fallback ->
                     BitmapFactory.decodeByteArray(fallback, 0, fallback.size)
                 }
             }.getOrNull()
+            val artBitmap = rawArt?.let { roundWidgetArtwork(it) }
 
             return ResolvedWidgetRenderState(
                 title = title,
@@ -277,6 +283,33 @@ class VesperMediaWidgetProvider : AppWidgetProvider() {
                 repeatActive = repeatActive,
                 artBitmap = artBitmap
             )
+        }
+
+        internal fun roundWidgetArtwork(source: Bitmap, targetSizePx: Int = 224): Bitmap {
+            return runCatching {
+                val out = Bitmap.createBitmap(targetSizePx, targetSizePx, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(out)
+                val radius = targetSizePx * 0.18f
+                val clipPath = Path().apply {
+                    addRoundRect(
+                        RectF(0f, 0f, targetSizePx.toFloat(), targetSizePx.toFloat()),
+                        radius,
+                        radius,
+                        Path.Direction.CW
+                    )
+                }
+                canvas.clipPath(clipPath)
+
+                // Center-crop source into target square
+                val minSide = minOf(source.width, source.height).coerceAtLeast(1)
+                val left = (source.width - minSide) / 2
+                val top = (source.height - minSide) / 2
+                val srcRect = Rect(left, top, left + minSide, top + minSide)
+                val dstRect = Rect(0, 0, targetSizePx, targetSizePx)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                canvas.drawBitmap(source, srcRect, dstRect, paint)
+                out
+            }.getOrDefault(source)
         }
 
         internal fun openAppPendingIntent(
@@ -340,7 +373,7 @@ class VesperMediaWidgetProvider : AppWidgetProvider() {
                 if (state.artBitmap != null) {
                     views.setImageViewBitmap(R.id.widget_artwork, state.artBitmap)
                 } else {
-                    views.setImageViewResource(R.id.widget_artwork, R.drawable.ic_splash_logo)
+                    views.setImageViewResource(R.id.widget_artwork, R.drawable.ic_widget_vinyl_preview)
                 }
 
                 views.setOnClickPendingIntent(R.id.widget_root, openAppPending)

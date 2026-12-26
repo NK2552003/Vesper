@@ -40,7 +40,7 @@ class VesperCompactWidgetProvider : AppWidgetProvider() {
                 if (state.artBitmap != null) {
                     views.setImageViewBitmap(R.id.widget_compact_artwork, state.artBitmap)
                 } else {
-                    views.setImageViewResource(R.id.widget_compact_artwork, R.drawable.ic_splash_logo)
+                    views.setImageViewResource(R.id.widget_compact_artwork, R.drawable.ic_widget_vinyl_preview)
                 }
 
                 views.setOnClickPendingIntent(R.id.widget_compact_root, openAppPending)

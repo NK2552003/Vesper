@@ -3,9 +3,9 @@ package com.example.ui.screens
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -110,7 +110,10 @@ import com.example.data.LibraryScanProgress
 import com.example.data.LibrarySortOrder
 import com.example.data.LibraryTab
 import com.example.data.LibraryViewMode
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
 import com.example.playback.MediaKind
+import com.example.playback.VesperMediaShare
 import com.example.playback.formatTimecode
 import com.example.ui.components.LibraryDeleteDialog
 import com.example.ui.components.LibraryItemActionSheet
@@ -118,6 +121,7 @@ import com.example.ui.components.LibraryMediaDetailsSheet
 import com.example.ui.components.LibrarySortSheet
 import com.example.ui.components.MiniVinylDiscThumb
 import com.example.ui.components.VesperEmptyStateCard
+import com.example.ui.components.VesperFilterPill
 import com.example.ui.components.VesperFloatingGlassHeader
 import com.example.ui.components.VesperIconButtonWithTooltip
 import com.example.ui.components.VesperIllustrationKind
@@ -149,6 +153,7 @@ fun HomeFolderDetailView(
     statusMessage: String?,
     onBack: () -> Unit,
     onToggleViewMode: () -> Unit,
+    onSelectViewMode: ((LibraryViewMode) -> Unit)? = null,
     onSearchQueryChange: (String) -> Unit,
     onQualityFilterChange: (LibraryQualityFilter) -> Unit,
     onSortOrderChange: (LibrarySortOrder) -> Unit,
@@ -167,6 +172,7 @@ fun HomeFolderDetailView(
     favoriteUris: Set<String> = emptySet(),
     onToggleFavoriteItem: (LibraryMediaEntity) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
 
@@ -324,10 +330,7 @@ fun HomeFolderDetailView(
 
     val headerTopClearance by animateDpAsState(
         targetValue = if (searchVisible) 136.dp else 80.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "folder_detail_header_clearance"
     )
 
@@ -411,7 +414,12 @@ fun HomeFolderDetailView(
                                 onDismissStatus = onDismissStatus,
                                 filterChips = filterChips,
                                 qualityFilter = qualityFilter,
-                                onQualityFilterChange = onQualityFilterChange
+                                onQualityFilterChange = onQualityFilterChange,
+                                viewMode = viewMode,
+                                onSelectViewMode = { mode ->
+                                    if (onSelectViewMode != null) onSelectViewMode(mode)
+                                    else if (mode != viewMode) onToggleViewMode()
+                                }
                             )
                         }
                         item(key = "empty_card") {
@@ -465,7 +473,12 @@ fun HomeFolderDetailView(
                                 onDismissStatus = onDismissStatus,
                                 filterChips = filterChips,
                                 qualityFilter = qualityFilter,
-                                onQualityFilterChange = onQualityFilterChange
+                                onQualityFilterChange = onQualityFilterChange,
+                                viewMode = viewMode,
+                                onSelectViewMode = { mode ->
+                                    if (onSelectViewMode != null) onSelectViewMode(mode)
+                                    else if (mode != viewMode) onToggleViewMode()
+                                }
                             )
                         }
 
@@ -474,6 +487,7 @@ fun HomeFolderDetailView(
                                 SubfoldersVerticalGridBlock(
                                     subfolders = childSubfolders,
                                     columns = subfolderColumns,
+                                    viewMode = viewMode,
                                     onOpenSubfolder = onOpenSubfolder
                                 )
                             }
@@ -511,15 +525,21 @@ fun HomeFolderDetailView(
                                 onDismissStatus = onDismissStatus,
                                 filterChips = filterChips,
                                 qualityFilter = qualityFilter,
-                                onQualityFilterChange = onQualityFilterChange
+                                onQualityFilterChange = onQualityFilterChange,
+                                viewMode = viewMode,
+                                onSelectViewMode = { mode ->
+                                    if (onSelectViewMode != null) onSelectViewMode(mode)
+                                    else if (mode != viewMode) onToggleViewMode()
+                                }
                             )
                         }
 
                         if (childSubfolders.isNotEmpty()) {
-                            item(key = "subfolders_grid") {
+                            item(key = "subfolders_tiles") {
                                 SubfoldersVerticalGridBlock(
                                     subfolders = childSubfolders,
                                     columns = subfolderColumns,
+                                    viewMode = viewMode,
                                     onOpenSubfolder = onOpenSubfolder
                                 )
                             }
@@ -557,15 +577,21 @@ fun HomeFolderDetailView(
                                 onDismissStatus = onDismissStatus,
                                 filterChips = filterChips,
                                 qualityFilter = qualityFilter,
-                                onQualityFilterChange = onQualityFilterChange
+                                onQualityFilterChange = onQualityFilterChange,
+                                viewMode = viewMode,
+                                onSelectViewMode = { mode ->
+                                    if (onSelectViewMode != null) onSelectViewMode(mode)
+                                    else if (mode != viewMode) onToggleViewMode()
+                                }
                             )
                         }
 
                         if (childSubfolders.isNotEmpty()) {
-                            item(key = "subfolders_grid") {
+                            item(key = "subfolders_list") {
                                 SubfoldersVerticalGridBlock(
                                     subfolders = childSubfolders,
                                     columns = subfolderColumns,
+                                    viewMode = viewMode,
                                     onOpenSubfolder = onOpenSubfolder
                                 )
                             }
@@ -650,22 +676,29 @@ fun HomeFolderDetailView(
                     )
                 }
 
-                VesperIconButtonWithTooltip(
-                    icon = viewModeIcon,
-                    contentDescription = stringResource(R.string.cd_toggle_view_mode),
-                    tooltipText = viewModeTooltip,
+                IconButton(
                     onClick = onToggleViewMode,
-                    testTag = "folder_view_toggle_button"
-                )
+                    modifier = Modifier.testTag("folder_view_toggle_button")
+                ) {
+                    Icon(
+                        imageVector = viewModeIcon,
+                        contentDescription = viewModeTooltip,
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
 
-                VesperIconButtonWithTooltip(
-                    icon = Icons.Rounded.SwapVert,
-                    contentDescription = stringResource(R.string.cd_sort_library),
-                    tooltipText = stringResource(R.string.tooltip_sort),
-                    tint = if (sortOrder != LibrarySortOrder.NAME_ASC) colors.accent else colors.textPrimary,
+                IconButton(
                     onClick = { showSortSheet = true },
-                    testTag = "folder_sort_button"
-                )
+                    modifier = Modifier.testTag("folder_sort_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SwapVert,
+                        contentDescription = stringResource(R.string.cd_sort_library),
+                        tint = if (sortOrder != LibrarySortOrder.NAME_ASC) colors.accent else colors.textPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             },
             expandedContent = {
                 TextField(
@@ -762,6 +795,16 @@ fun HomeFolderDetailView(
                 contextItem = null
                 onToggleFavoriteItem(item)
             },
+            onShare = {
+                contextItem = null
+                val kind = runCatching { MediaKind.valueOf(item.mediaKind) }.getOrDefault(MediaKind.UNKNOWN)
+                VesperMediaShare.shareMedia(
+                    context = context,
+                    uri = Uri.parse(item.uriString),
+                    title = item.title,
+                    mediaKind = kind
+                )
+            },
             onShowDetails = {
                 contextItem = null
                 detailsItem = item
@@ -808,7 +851,9 @@ private fun FolderTopControlsBlock(
     onDismissStatus: () -> Unit,
     filterChips: List<Pair<LibraryQualityFilter, String>>,
     qualityFilter: LibraryQualityFilter,
-    onQualityFilterChange: (LibraryQualityFilter) -> Unit
+    onQualityFilterChange: (LibraryQualityFilter) -> Unit,
+    viewMode: LibraryViewMode,
+    onSelectViewMode: (LibraryViewMode) -> Unit
 ) {
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
@@ -857,42 +902,124 @@ private fun FolderTopControlsBlock(
             }
         }
 
+        // Unified concentric capsule quality filter chips (All / 4K-8K / HD / Long)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .testTag("folder_filter_chips_row"),
-            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             filterChips.forEach { (chip, label) ->
-                val selected = qualityFilter == chip
-                Surface(
+                VesperFilterPill(
+                    label = label,
+                    selected = qualityFilter == chip,
                     onClick = { onQualityFilterChange(chip) },
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (selected) colors.accent else Color.Transparent,
-                    contentColor = if (selected) colors.onAccent else colors.textSecondary,
-                    modifier = Modifier
-                        .heightIn(min = 40.dp)
-                        .border(
-                            width = 0.75.dp,
-                            color = if (selected) colors.accent else colors.divider.copy(alpha = 0.30f),
-                            shape = RoundedCornerShape(999.dp)
-                        )
-                        .semantics { semanticsSelected = selected }
-                        .testTag("folder_chip_${chip.name.lowercase()}")
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    testTag = "folder_chip_${chip.name.lowercase()}"
+                )
+            }
+        }
+
+        // Direct one-tap Grid / List / Tiles layout selector (always responsive for subfolders + files)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .testTag("folder_layout_mode_row"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            VesperFilterPill(
+                label = stringResource(R.string.view_mode_grid),
+                leadingIcon = Icons.Rounded.GridView,
+                selected = viewMode == LibraryViewMode.GRID,
+                onClick = { onSelectViewMode(LibraryViewMode.GRID) },
+                testTag = "folder_mode_grid"
+            )
+            VesperFilterPill(
+                label = stringResource(R.string.view_mode_list),
+                leadingIcon = Icons.AutoMirrored.Rounded.ViewList,
+                selected = viewMode == LibraryViewMode.LIST,
+                onClick = { onSelectViewMode(LibraryViewMode.LIST) },
+                testTag = "folder_mode_list"
+            )
+            VesperFilterPill(
+                label = stringResource(R.string.view_mode_tiles),
+                leadingIcon = Icons.Rounded.ViewAgenda,
+                selected = viewMode == LibraryViewMode.TILES,
+                onClick = { onSelectViewMode(LibraryViewMode.TILES) },
+                testTag = "folder_mode_tiles"
+            )
+        }
+    }
+}
+
+/**
+ * Clean top-to-bottom subfolder display that adapts seamlessly across Grid, List, and Tiles
+ * view modes so tapping Grid / List / Tiles updates both subfolders and media files immediately.
+ */
+@Composable
+private fun SubfoldersVerticalGridBlock(
+    subfolders: List<LibraryFolderGroup>,
+    columns: Int,
+    viewMode: LibraryViewMode,
+    onOpenSubfolder: (String) -> Unit
+) {
+    val colors = VesperTheme.colors
+    val spacing = VesperTheme.spacing
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 8.dp)
+            .testTag("folder_subfolders_section"),
+        verticalArrangement = Arrangement.spacedBy(if (viewMode == LibraryViewMode.LIST) spacing.xs else spacing.md)
+    ) {
+        Text(
+            text = stringResource(R.string.subfolders_section_title),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.textSecondary
+        )
+        when (viewMode) {
+            LibraryViewMode.LIST -> {
+                subfolders.forEach { sub ->
+                    CleanSubfolderListRow(
+                        group = sub,
+                        onClick = { onOpenSubfolder(sub.bucketKey) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            LibraryViewMode.TILES -> {
+                subfolders.forEach { sub ->
+                    CleanSubfolderGridCard(
+                        group = sub,
+                        onClick = { onOpenSubfolder(sub.bucketKey) },
+                        aspectRatio = 16f / 9f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            LibraryViewMode.GRID -> {
+                val rows = remember(subfolders, columns) {
+                    subfolders.chunked(columns.coerceAtLeast(1))
+                }
+                rows.forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm)
                     ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                            ),
-                            maxLines = 1
-                        )
+                        rowItems.forEach { sub ->
+                            CleanSubfolderGridCard(
+                                group = sub,
+                                onClick = { onOpenSubfolder(sub.bucketKey) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        repeat(columns - rowItems.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -900,51 +1027,85 @@ private fun FolderTopControlsBlock(
     }
 }
 
-/**
- * Clean top-to-bottom vertical grid of subfolders matching the exact Home screen folder card
- * aesthetic (transparent borderless layout, 16:10 rounded thumbnail, mini vinyl preview for audio
- * folders, item & nested subfolder count pills).
- */
 @Composable
-private fun SubfoldersVerticalGridBlock(
-    subfolders: List<LibraryFolderGroup>,
-    columns: Int,
-    onOpenSubfolder: (String) -> Unit
+private fun CleanSubfolderListRow(
+    group: LibraryFolderGroup,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = VesperTheme.colors
-    val spacing = VesperTheme.spacing
-    val rows = remember(subfolders, columns) {
-        subfolders.chunked(columns.coerceAtLeast(1))
+    val thumbShape = RoundedCornerShape(12.dp)
+    val isAudioOnlyFolder = group.audioCount > 0 && group.videoCount == 0
+    val initialThumb = remember(group.coverThumbnailPath) {
+        LibraryRepository.getCachedThumbnailSync(group.coverThumbnailPath)
+    }
+    val previewBitmap by produceState<Bitmap?>(initialValue = initialThumb, key1 = group.coverThumbnailPath) {
+        value = LibraryRepository.loadThumbnailBitmap(group.coverThumbnailPath)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 8.dp)
-            .testTag("folder_subfolders_section"),
-        verticalArrangement = Arrangement.spacedBy(spacing.md)
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .testTag("folder_subfolder_card"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = stringResource(R.string.subfolders_section_title),
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = colors.textSecondary
-        )
-        rows.forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
-            ) {
-                rowItems.forEach { sub ->
-                    CleanSubfolderGridCard(
-                        group = sub,
-                        onClick = { onOpenSubfolder(sub.bucketKey) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                repeat(columns - rowItems.size) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
+        Box(
+            modifier = Modifier
+                .size(width = 72.dp, height = 48.dp)
+                .clip(thumbShape)
+                .background(colors.panel.copy(alpha = 0.56f))
+                .border(0.6.dp, colors.divider.copy(alpha = 0.28f), thumbShape),
+            contentAlignment = Alignment.Center
+        ) {
+            val bmp = previewBitmap
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (isAudioOnlyFolder) {
+                MiniVinylDiscThumb(
+                    isPlaying = false,
+                    accentColor = colors.accent,
+                    modifier = Modifier.size(34.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Folder,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(24.dp)
+                )
             }
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = group.displayName,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val meta = buildString {
+                if (group.subfolderCount > 0) {
+                    append(stringResource(R.string.home_subfolder_count_format, group.subfolderCount))
+                    append(" • ")
+                }
+                append(stringResource(R.string.home_folder_item_count_format, group.itemCount))
+            }
+            Text(
+                text = meta,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -953,7 +1114,8 @@ private fun SubfoldersVerticalGridBlock(
 private fun CleanSubfolderGridCard(
     group: LibraryFolderGroup,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    aspectRatio: Float = 16f / 10f
 ) {
     val colors = VesperTheme.colors
     val thumbShape = RoundedCornerShape(16.dp)
@@ -975,7 +1137,7 @@ private fun CleanSubfolderGridCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 10f)
+                .aspectRatio(aspectRatio)
                 .clip(thumbShape)
                 .background(colors.panel.copy(alpha = 0.55f))
                 .border(0.6.dp, colors.divider.copy(alpha = 0.28f), thumbShape),

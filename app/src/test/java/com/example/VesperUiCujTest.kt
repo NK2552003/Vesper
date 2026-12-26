@@ -1307,4 +1307,185 @@ class VesperUiCujTest {
         composeTestRule.onNodeWithTag("folder_subfolders_section").assertIsDisplayed()
         assertEquals(2, composeTestRule.onAllNodesWithTag("folder_subfolder_card").fetchSemanticsNodes().size)
     }
+
+    @Test
+    fun `HomeFolderDetailView switches cleanly between Grid, List, and Tiles modes`() {
+        var viewMode by mutableStateOf(com.example.data.LibraryViewMode.GRID)
+        val folders = listOf(
+            LibraryFolderEntity("ms://Movies", "Movies", 1L, 2L, 2)
+        )
+        val items = listOf(
+            LibraryMediaEntity("content://m1", "ms://Movies", "Interstellar 4K.mkv", MediaKind.VIDEO.name, width = 3840, height = 2160),
+            LibraryMediaEntity("content://m2", "ms://Movies", "Soundtrack.flac", MediaKind.AUDIO.name)
+        )
+
+        composeTestRule.setContent {
+            VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
+                WelcomeScreen(
+                    isDragHovering = false,
+                    recentMedia = emptyList(),
+                    folders = folders,
+                    libraryMedia = items,
+                    isScanningLibrary = false,
+                    themeMode = ThemeMode.DARK,
+                    onOpenFilesClick = {},
+                    onRescanFoldersClick = {},
+                    onOpenFolderClick = {},
+                    onOpenRecentClick = {},
+                    onRemoveRecentClick = {},
+                    onClearRecentsClick = {},
+                    onCycleThemeClick = {},
+                    selectedFolderUri = "ms://Movies",
+                    onSelectFolder = {},
+                    viewMode = viewMode,
+                    onToggleViewMode = {
+                        viewMode = when (viewMode) {
+                            com.example.data.LibraryViewMode.GRID -> com.example.data.LibraryViewMode.LIST
+                            com.example.data.LibraryViewMode.LIST -> com.example.data.LibraryViewMode.TILES
+                            com.example.data.LibraryViewMode.TILES -> com.example.data.LibraryViewMode.GRID
+                        }
+                    },
+                    onSelectViewMode = { viewMode = it }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("folder_layout_mode_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("folder_media_grid").assertIsDisplayed()
+
+        // Switch directly to List mode
+        composeTestRule.onNodeWithTag("folder_mode_list").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(com.example.data.LibraryViewMode.LIST, viewMode)
+        composeTestRule.onNodeWithTag("folder_media_list").assertIsDisplayed()
+
+        // Switch directly to Tiles mode
+        composeTestRule.onNodeWithTag("folder_mode_tiles").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(com.example.data.LibraryViewMode.TILES, viewMode)
+        composeTestRule.onNodeWithTag("folder_media_tiles").assertIsDisplayed()
+
+        // Cycle via top header view toggle back to Grid mode
+        composeTestRule.onNodeWithTag("folder_view_toggle_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(com.example.data.LibraryViewMode.GRID, viewMode)
+        composeTestRule.onNodeWithTag("folder_media_grid").assertIsDisplayed()
+    }
+
+    @Test
+    fun `AppleMusicLyricsView renders top and bottom soft blur crowns around synced lyrics`() {
+        val sampleLyrics = com.example.playback.SongLyrics(
+            lines = listOf(
+                com.example.playback.LyricLine(0L, "First verse drifting through midnight"),
+                com.example.playback.LyricLine(4_000L, "Golden vinyl spinning soft and low"),
+                com.example.playback.LyricLine(8_000L, "Echoes fading into velvet skies")
+            ),
+            isSynced = true,
+            sourceLabel = "LRC"
+        )
+        val progressFlow = kotlinx.coroutines.flow.MutableStateFlow(
+            com.example.playback.PlaybackProgress(positionMs = 4_500L, bufferedPositionMs = 10_000L, durationMs = 20_000L)
+        )
+
+        composeTestRule.setContent {
+            VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
+                com.example.ui.components.AppleMusicLyricsView(
+                    lyrics = sampleLyrics,
+                    progressFlow = progressFlow,
+                    onSeekToMs = {},
+                    onImportLyrics = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("lyrics_synced_view").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lyrics_top_blur_crown").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lyrics_bottom_blur_crown").assertIsDisplayed()
+    }
+
+    @Test
+    fun `QuickSettingsSlideOverPanel invokes onShareMedia when Share button is clicked`() {
+        var shared = false
+        val snapshot = PlaybackSnapshot(
+            mediaUri = Uri.parse("content://media/external/video/media/42"),
+            title = "Cinema Reel 4K.mkv",
+            mediaKind = MediaKind.VIDEO,
+            status = PlaybackStatus.READY,
+            isPlaying = true
+        )
+
+        composeTestRule.setContent {
+            VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
+                QuickSettingsSlideOverPanel(
+                    visible = true,
+                    playback = snapshot,
+                    isFullscreen = false,
+                    onDismiss = {},
+                    onSubtitleDelayChange = {},
+                    onAudioDelayChange = {},
+                    onEqualizerEnabledChange = {},
+                    onSelectEqualizerPreset = {},
+                    onEqualizerBandChange = { _, _ -> },
+                    onSelectSleepTimer = {},
+                    onSetAbPointA = {},
+                    onSetAbPointB = {},
+                    onClearAbRepeat = {},
+                    onStopPlayback = {},
+                    onShareMedia = { shared = true }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("qs_share_media_button").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(shared)
+    }
+
+    @Test
+    fun `VesperMediaShare resolves accurate MIME types and grants read permissions for any format`() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        assertEquals(
+            "video/x-matroska",
+            com.example.playback.VesperMediaShare.resolveMimeType(
+                context, Uri.parse("content://media/1"), "Movie.mkv", MediaKind.VIDEO
+            )
+        )
+        assertEquals(
+            "audio/flac",
+            com.example.playback.VesperMediaShare.resolveMimeType(
+                context, Uri.parse("content://media/2"), "Master.flac", MediaKind.AUDIO
+            )
+        )
+        assertEquals(
+            "audio/opus",
+            com.example.playback.VesperMediaShare.resolveMimeType(
+                context, Uri.parse("content://media/3"), "Voice.opus", MediaKind.AUDIO
+            )
+        )
+
+        val streamIntent = com.example.playback.VesperMediaShare.buildShareIntent(
+            context = context,
+            uri = Uri.parse("https://example.com/live.m3u8"),
+            title = "Live Stream",
+            mediaKind = MediaKind.VIDEO,
+            isNetworkStream = true
+        )
+        assertEquals("text/plain", streamIntent.type)
+        assertEquals("https://example.com/live.m3u8", streamIntent.getStringExtra(android.content.Intent.EXTRA_TEXT))
+
+        val videoIntent = com.example.playback.VesperMediaShare.buildShareIntent(
+            context = context,
+            uri = Uri.parse("content://media/external/video/media/99"),
+            title = "Clip.mp4",
+            mediaKind = MediaKind.VIDEO,
+            isNetworkStream = false
+        )
+        assertEquals(android.content.Intent.ACTION_SEND, videoIntent.action)
+        assertEquals("video/mp4", videoIntent.type)
+        assertTrue((videoIntent.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
+        assertTrue(videoIntent.clipData != null)
+    }
 }

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="128dp"
+    android:height="128dp"
+    android:viewportWidth="128"
+    android:viewportHeight="128">
+    <!-- Rounded Dark Album Jacket Base -->
+    <path
+        android:fillColor="#FF1C1D24"
+        android:pathData="M24,4 L104,4 A20,20 0 0 1 124,24 L124,104 A20,20 0 0 1 104,124 L24,124 A20,20 0 0 1 4,104 L4,24 A20,20 0 0 1 24,4 Z" />
+    <!-- Subtle Jacket Rim -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#33FFFFFF"
+        android:strokeWidth="1.6"
+        android:pathData="M24,4 L104,4 A20,20 0 0 1 124,24 L124,104 A20,20 0 0 1 104,124 L24,124 A20,20 0 0 1 4,104 L4,24 A20,20 0 0 1 24,4 Z" />
+    <!-- Centered Vinyl LP Disc -->
+    <path
+        android:fillColor="#FF0D0E12"
+        android:pathData="M64,18 A46,46 0 1 0 64,110 A46,46 0 1 0 64,18 Z" />
+    <!-- Vinyl Concentric Grooves -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#22FFFFFF"
+        android:strokeWidth="1.2"
+        android:pathData="M64,25 A39,39 0 1 0 64,103 A39,39 0 1 0 64,25 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#18FFFFFF"
+        android:strokeWidth="1.2"
+        android:pathData="M64,33 A31,31 0 1 0 64,95 A31,31 0 1 0 64,33 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#14FFFFFF"
+        android:strokeWidth="1.2"
+        android:pathData="M64,41 A23,23 0 1 0 64,87 A23,23 0 1 0 64,41 Z" />
+    <!-- Warm Gold Center Record Label -->
+    <path
+        android:fillColor="#FFD6A64E"
+        android:pathData="M64,48 A16,16 0 1 0 64,80 A16,16 0 1 0 64,48 Z" />
+    <!-- Center Spindle Collar & Hole -->
+    <path
+        android:fillColor="#FF121318"
+        android:pathData="M64,58 A6,6 0 1 0 64,70 A6,6 0 1 0 64,58 Z" />
+    <path
+        android:fillColor="#FFF5F6FA"
+        android:pathData="M64,61.5 A2.5,2.5 0 1 0 64,66.5 A2.5,2.5 0 1 0 64,61.5 Z" />
+</vector>

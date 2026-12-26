@@ -57,7 +57,7 @@ class VesperQuickHubWidgetProvider : AppWidgetProvider() {
                 if (state.artBitmap != null) {
                     views.setImageViewBitmap(R.id.widget_hub_artwork, state.artBitmap)
                 } else {
-                    views.setImageViewResource(R.id.widget_hub_artwork, R.drawable.ic_splash_logo)
+                    views.setImageViewResource(R.id.widget_hub_artwork, R.drawable.ic_widget_vinyl_preview)
                 }
 
                 views.setOnClickPendingIntent(R.id.widget_hub_root, openAppPending)

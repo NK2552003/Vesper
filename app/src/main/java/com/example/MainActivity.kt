@@ -734,29 +734,43 @@ private fun VesperAppRoot(
         initialPage = uiState.overlay.activeDockTab.ordinal,
         pageCount = { VesperDockTab.entries.size }
     )
+    var isProgrammaticTabSwitch by remember { mutableStateOf(false) }
 
-    // Keep HorizontalPager synchronized when user taps the Glass Dock / Sidebar
+    // Keep HorizontalPager synchronized cleanly when user taps the Glass Dock / Sidebar:
+    // - Adjacent tabs animate smoothly with FastOutSlowInEasing
+    // - Non-adjacent jumps (e.g., Home <-> Settings) switch instantaneously so the middle tab never flashes!
     LaunchedEffect(uiState.overlay.activeDockTab, activeRoute) {
         if (activeRoute == AppRootRoute.MAIN_SHELL) {
             val targetPage = uiState.overlay.activeDockTab.ordinal
             if (mainPagerState.currentPage != targetPage) {
-                mainPagerState.animateScrollToPage(
-                    page = targetPage,
-                    animationSpec = tween(durationMillis = VesperMotion.EmphasizedDurationMs)
-                )
+                isProgrammaticTabSwitch = true
+                try {
+                    if (kotlin.math.abs(mainPagerState.currentPage - targetPage) > 1) {
+                        mainPagerState.scrollToPage(targetPage)
+                    } else {
+                        mainPagerState.animateScrollToPage(
+                            page = targetPage,
+                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                        )
+                    }
+                } finally {
+                    isProgrammaticTabSwitch = false
+                }
             }
         }
     }
 
-    // Keep activeDockTab synchronized when user swipes left/right between Home, Library, Network, Settings
+    // Keep activeDockTab synchronized ONLY after manual user swipes settle (never fights dock clicks!)
     LaunchedEffect(mainPagerState, activeRoute) {
         if (activeRoute == AppRootRoute.MAIN_SHELL) {
-            snapshotFlow { mainPagerState.settledPage }
+            snapshotFlow { mainPagerState.settledPage to mainPagerState.isScrollInProgress }
                 .distinctUntilChanged()
-                .collect { settled ->
-                    val swipedTab = VesperDockTab.entries.getOrNull(settled) ?: return@collect
-                    if (swipedTab != viewModel.uiState.value.overlay.activeDockTab) {
-                        viewModel.selectDockTab(swipedTab)
+                .collect { (settled, scrolling) ->
+                    if (!scrolling && !isProgrammaticTabSwitch) {
+                        val swipedTab = VesperDockTab.entries.getOrNull(settled) ?: return@collect
+                        if (swipedTab != viewModel.uiState.value.overlay.activeDockTab) {
+                            viewModel.selectDockTab(swipedTab)
+                        }
                     }
                 }
         }
@@ -859,10 +873,10 @@ private fun VesperAppRoot(
                     .weight(1f)
                     .fillMaxSize()
             ) {
-                // Base Layer: MAIN_SHELL stays permanently mounted so exiting player NEVER repaints cards or resets scroll!
+                // Base Layer: MAIN_SHELL stays permanently mounted with all 3 tabs pre-warmed (zero tab switch glitch!)
                 HorizontalPager(
                     state = mainPagerState,
-                    beyondViewportPageCount = 1,
+                    beyondViewportPageCount = 2,
                     userScrollEnabled = showNavigationShell && uiState.library.selectedFolderUri == null,
                     modifier = Modifier
                         .fillMaxSize()
@@ -893,6 +907,7 @@ private fun VesperAppRoot(
                             onSelectFolder = viewModel::selectLibraryFolder,
                             onNavigateFolderUp = viewModel::navigateFolderUp,
                             onToggleViewMode = viewModel::toggleLibraryViewMode,
+                            onSelectViewMode = viewModel::setLibraryViewMode,
                             onSearchQueryChange = viewModel::setLibrarySearchQuery,
                             onQualityFilterChange = viewModel::setLibraryQualityFilter,
                             onSortOrderChange = viewModel::setLibrarySortOrder,

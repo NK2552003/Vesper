@@ -57,7 +57,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
-import android.content.Intent
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
@@ -113,6 +112,7 @@ import com.example.playback.PlaylistItem
 import com.example.playback.RealTimeSpectrumAudioProcessor
 import com.example.playback.RepeatMode
 import com.example.playback.SleepTimerOption
+import com.example.playback.VesperMediaShare
 import com.example.playback.VesperPlayerHolder
 import com.example.playback.formatSpeedLabel
 import com.example.playback.formatTimecode
@@ -241,24 +241,14 @@ fun NowPlayingAudioScreen(
     }
 
     val shareCurrentTrack: () -> Unit = {
-        val uri = playback.mediaUri
-        if (uri != null) {
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                if (playback.isNetworkStream) {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, uri.toString())
-                } else {
-                    type = "audio/*"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                putExtra(Intent.EXTRA_SUBJECT, playback.title)
-            }
-            runCatching {
-                context.startActivity(
-                    Intent.createChooser(shareIntent, context.getString(R.string.share_media_chooser_title))
-                )
-            }
+        playback.mediaUri?.let { uri ->
+            VesperMediaShare.shareMedia(
+                context = context,
+                uri = uri,
+                title = playback.title,
+                mediaKind = playback.mediaKind,
+                isNetworkStream = playback.isNetworkStream
+            )
         }
     }
 

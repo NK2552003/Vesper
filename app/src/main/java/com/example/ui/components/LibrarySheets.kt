@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueuePlayNext
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -259,7 +260,8 @@ fun LibraryItemActionSheet(
     onDismiss: () -> Unit,
     onPlayNext: (() -> Unit)? = null,
     isFavorite: Boolean = false,
-    onToggleFavorite: (() -> Unit)? = null
+    onToggleFavorite: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null
 ) {
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
@@ -320,6 +322,15 @@ fun LibraryItemActionSheet(
                     tint = if (isFavorite) Color(0xFFE5486A) else colors.textPrimary,
                     testTag = "library_context_favorite",
                     onClick = onToggleFavorite
+                )
+            }
+            if (onShare != null) {
+                ActionSheetRow(
+                    icon = Icons.Rounded.Share,
+                    label = stringResource(R.string.library_action_share),
+                    tint = colors.textPrimary,
+                    testTag = "library_context_share",
+                    onClick = onShare
                 )
             }
             ActionSheetRow(

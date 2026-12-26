@@ -104,6 +104,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -128,6 +129,7 @@ import com.example.playback.PlaybackStatus
 import com.example.playback.SkipDirection
 import com.example.playback.SkipFeedback
 import com.example.playback.SleepTimerOption
+import com.example.playback.VesperMediaShare
 import com.example.playback.formatTimecode
 import com.example.ui.ActivePlayerSheet
 import com.example.ui.PlayerUiState
@@ -748,6 +750,7 @@ fun PlayerScreen(
                         }
                     }
 
+                    val shareContext = LocalContext.current
                     // 7b. Screen 6 — Quick Settings Slide-Over Panel
                     QuickSettingsSlideOverPanel(
                         visible = overlay.isQuickSettingsVisible && !overlay.isScreenLocked,
@@ -768,7 +771,18 @@ fun PlayerScreen(
                         onVirtualizerChange = onVirtualizerChange,
                         onToggleVideoMirror = onToggleVideoMirror,
                         onCaptureScreenshot = onCaptureScreenshot,
-                        onPlayAsAudio = onPlayAsAudio
+                        onPlayAsAudio = onPlayAsAudio,
+                        onShareMedia = playback.mediaUri?.let { uri ->
+                            {
+                                VesperMediaShare.shareMedia(
+                                    context = shareContext,
+                                    uri = uri,
+                                    title = playback.title,
+                                    mediaKind = playback.mediaKind,
+                                    isNetworkStream = playback.isNetworkStream
+                                )
+                            }
+                        }
                     )
 
                     // 8. Screen Lock minimal floating unlock button

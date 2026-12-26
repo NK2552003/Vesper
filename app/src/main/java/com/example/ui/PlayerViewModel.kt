@@ -629,6 +629,12 @@ class PlayerViewModel(
         }
     }
 
+    fun setLibraryViewMode(mode: LibraryViewMode) {
+        libraryControlsState.update {
+            if (it.viewMode == mode) it else it.copy(viewMode = mode)
+        }
+    }
+
     fun selectLibraryFolder(treeUri: String?) {
         savedStateHandle[KEY_SELECTED_FOLDER] = treeUri
         libraryControlsState.update {

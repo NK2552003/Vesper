@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -154,6 +155,7 @@ fun WelcomeScreen(
     onSelectFolder: (String?) -> Unit = {},
     onNavigateFolderUp: () -> Unit = { onSelectFolder(null) },
     onToggleViewMode: () -> Unit = {},
+    onSelectViewMode: ((LibraryViewMode) -> Unit)? = null,
     onSearchQueryChange: (String) -> Unit = {},
     onQualityFilterChange: (LibraryQualityFilter) -> Unit = {},
     onSortOrderChange: (LibrarySortOrder) -> Unit = {},
@@ -578,6 +580,7 @@ fun WelcomeScreen(
                 onBack = onNavigateFolderUp,
                 onOpenSubfolder = onOpenFolderClick,
                 onToggleViewMode = onToggleViewMode,
+                onSelectViewMode = onSelectViewMode,
                 onSearchQueryChange = onSearchQueryChange,
                 onQualityFilterChange = onQualityFilterChange,
                 onSortOrderChange = onSortOrderChange,
@@ -698,9 +701,7 @@ private fun HomeFoldersSection(
     val spacing = VesperTheme.spacing
 
     Column(
-        modifier = modifier
-            .animateContentSize(tween(VesperMotion.StandardDurationMs))
-            .testTag("home_folders_section"),
+        modifier = modifier.testTag("home_folders_section"),
         verticalArrangement = Arrangement.spacedBy(spacing.sm)
     ) {
         Row(
@@ -740,7 +741,7 @@ private fun HomeFoldersSection(
             }
         }
 
-        // Sleek All / Videos / Audio media-type filter segmented row
+        // Sleek All / Videos / Audio media-type filter concentric pills
         if (hasAnyMedia) {
             val filterOptions = listOf(
                 LibraryMediaFilter.ALL to stringResource(R.string.library_filter_all),
@@ -750,40 +751,18 @@ private fun HomeFoldersSection(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .testTag("home_media_filter_row"),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 filterOptions.forEach { (filter, label) ->
-                    val selected = homeMediaFilter == filter
-                    Surface(
+                    com.example.ui.components.VesperFilterPill(
+                        label = label,
+                        selected = homeMediaFilter == filter,
                         onClick = { onHomeMediaFilterChange(filter) },
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (selected) colors.accent else Color.Transparent,
-                        contentColor = if (selected) colors.onAccent else colors.textSecondary,
-                        modifier = Modifier
-                            .heightIn(min = 38.dp)
-                            .border(
-                                width = 0.75.dp,
-                                color = if (selected) colors.accent else colors.divider.copy(alpha = 0.32f),
-                                shape = RoundedCornerShape(999.dp)
-                            )
-                            .semantics { semanticsSelected = selected }
-                            .testTag("home_filter_${filter.name.lowercase()}")
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                                ),
-                                maxLines = 1
-                            )
-                        }
-                    }
+                        testTag = "home_filter_${filter.name.lowercase()}"
+                    )
                 }
             }
         }
@@ -1374,15 +1353,16 @@ private fun RecentlyAddedSection(
 
                 Column(
                     modifier = Modifier
-                        .width(156.dp)
+                        .width(164.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .clickable(role = Role.Button) { onPlayItem(idx) }
                         .testTag("recently_added_card")
                 ) {
+                    // Exact identical 16:10 thumbnail height for BOTH audio and video cards!
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(if (isAudio) 1f else 16f / 10f)
+                            .aspectRatio(16f / 10f)
                             .clip(thumbShape)
                             .background(colors.panel.copy(alpha = 0.55f))
                             .border(0.6.dp, colors.divider.copy(alpha = 0.28f), thumbShape),
@@ -1400,7 +1380,7 @@ private fun RecentlyAddedSection(
                             MiniVinylDiscThumb(
                                 isPlaying = false,
                                 accentColor = colors.accent,
-                                modifier = Modifier.size(64.dp)
+                                modifier = Modifier.size(56.dp)
                             )
                         } else {
                             Icon(
@@ -1428,14 +1408,28 @@ private fun RecentlyAddedSection(
                         }
                     }
 
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(1.dp))
+                        Text(
+                            text = stringResource(
+                                if (isAudio) R.string.library_filter_audio else R.string.library_filter_video
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textMuted,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
