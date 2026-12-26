@@ -408,4 +408,50 @@
     <string name="cd_dismiss">Dismiss</string>
 
     <string name="error_generic_playback">Something went wrong during playback. Try again or choose another source.</string>
+
+    <!-- Home Screen Media Widget -->
+    <string name="widget_name">Vesper Player</string>
+    <string name="widget_description">Control playback, skip tracks, and love songs right from your home screen.</string>
+    <string name="widget_ready_subtitle">Tap to open Vesper</string>
+    <string name="cd_widget_artwork">Now playing artwork</string>
+
+    <!-- Loved / Favorites & Queue -->
+    <string name="cd_favorite_toggle">Toggle favorite</string>
+    <string name="loved_collection_title">Loved</string>
+    <string name="action_love">Love</string>
+    <string name="action_unlove">Remove Love</string>
+    <string name="library_action_play_next">Play next</string>
+    <string name="queue_playing_next_header">Up Next (%1$d)</string>
+    <string name="queue_now_playing_label">Now Playing</string>
+    <string name="portrait_queue_title">Folder &amp; Queue</string>
+    <string name="portrait_queue_swipe_hint">Swipe down for folder &amp; queue</string>
+    <string name="portrait_folder_files_header">In This Folder (%1$d)</string>
+
+    <!-- Apple Music Lyrics -->
+    <string name="lyrics_empty_title">No synced lyrics found</string>
+    <string name="lyrics_empty_subtitle">Place a matching .lrc file beside your track or import one to enjoy smooth scrolling lyrics.</string>
+    <string name="lyrics_import_action">Import .lrc Lyrics</string>
+    <string name="lyrics_import_short">Lyrics</string>
+    <string name="lyrics_synced_badge">Synced Lyrics</string>
+    <string name="lyrics_toggle_cd">Switch between artwork and lyrics</string>
+
+    <!-- Hierarchical Folders, Media Filters & Layouts -->
+    <string name="library_filter_videos_only">Videos Only</string>
+    <string name="library_filter_audio_only">Audio Only</string>
+    <string name="home_subfolder_count_format">%1$d folders</string>
+    <string name="home_filter_empty_message">No matching files for this filter yet.</string>
+    <string name="subfolders_section_title">Subfolders</string>
+    <string name="tooltip_tiles_view">Tiles view</string>
+
+    <!-- Pro Player Features, Audio FX & Auto-Rotation -->
+    <string name="qs_bass_boost">Bass Boost</string>
+    <string name="qs_virtualizer">3D Surround</string>
+    <string name="qs_pro_video_tools">Video Tools</string>
+    <string name="qs_mirror_video">Mirror</string>
+    <string name="qs_screenshot">Screenshot</string>
+    <string name="qs_play_as_audio">Audio Mode</string>
+    <string name="screenshot_saved_message">Saved screenshot to Pictures/Vesper</string>
+    <string name="screenshot_failed_message">Couldn\'t capture video frame</string>
+    <string name="settings_auto_rotate_video">Auto-rotate video</string>
+    <string name="settings_auto_rotate_video_desc">Automatically rotate playback orientation using device motion</string>
 </resources>

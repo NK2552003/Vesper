@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Soharab — 3D Vinyl App Icon</title>
+
+  <!-- Tailwind CSS for responsive layout and utility styling -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter (UI), Barlow Condensed (Collector Badge), Mrs Saint Delafield & Herr Von Muellerhoff (Signature) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Herr+Von+Muellerhoff&family=Inter:wght@300;400;500;600&family=Mrs+Saint+Delafield&display=swap"
+    rel="stylesheet"
+  />
+
+  <style>
+    :root {
+      --icon-size: min(364px, 84vw);
+      --squircle-radius: 22.8%;
+      --holo-shift-x: 50%;
+      --holo-shift-y: 50%;
+      --light-angle: 0deg;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background-color: #08080a;
+      color: #f4f4f6;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* =========================================================================
+       STUDIO BACKDROP & AMBIENT LIGHTING
+       ========================================================================= */
+    .studio-bg {
+      background:
+        radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.065) 0%, rgba(160, 175, 210, 0.025) 28%, rgba(8, 8, 10, 0) 64%),
+        radial-gradient(circle at 50% 100%, rgba(120, 140, 190, 0.04) 0%, rgba(8, 8, 10, 0) 50%),
+        #08080a;
+    }
+
+    /* Subtle breathing studio aura behind the icon */
+    .ambient-glow {
+      position: absolute;
+      width: calc(var(--icon-size) * 1.48);
+      height: calc(var(--icon-size) * 1.48);
+      border-radius: 50%;
+      background: radial-gradient(
+        circle,
+        rgba(255, 255, 255, 0.09) 0%,
+        rgba(195, 215, 255, 0.045) 34%,
+        rgba(235, 190, 255, 0.02) 56%,
+        rgba(8, 8, 10, 0) 74%
+      );
+      filter: blur(36px);
+      pointer-events: none;
+      animation: ambientPulse 7s ease-in-out infinite alternate;
+      z-index: 0;
+    }
+
+    @keyframes ambientPulse {
+      0% {
+        opacity: 0.72;
+        transform: scale(0.96);
+      }
+      100% {
+        opacity: 1;
+        transform: scale(1.04);
+      }
+    }
+
+    /* =========================================================================
+       3D PERSPECTIVE STAGE & SQUIRCLE ICON BASE
+       ========================================================================= */
+    .icon-stage {
+      perspective: 1100px;
+      position: relative;
+      z-index: 10;
+    }
+
+    .squircle-wrapper {
+      width: var(--icon-size);
+      height: var(--icon-size);
+      position: relative;
+      transform-style: preserve-3d;
+      will-change: transform;
+      cursor: pointer;
+      user-select: none;
+      border-radius: var(--squircle-radius);
+      transition: filter 0.35s ease;
+    }
+
+    /* Realistic multi-layered studio shadow beneath the squircle */
+    .squircle-shadow {
+      position: absolute;
+      inset: 4%;
+      border-radius: var(--squircle-radius);
+      box-shadow:
+        0 34px 70px -12px rgba(0, 0, 0, 0.85),
+        0 18px 34px -8px rgba(0, 0, 0, 0.7),
+        0 0 60px -10px rgba(255, 255, 255, 0.08);
+      pointer-events: none;
+      transform: translateZ(-24px);
+    }
+
+    /* Main iOS-style squircle body */
+    .squircle-body {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: var(--squircle-radius);
+      overflow: hidden;
+      background: linear-gradient(155deg, #ffffff 0%, #f6f7f9 52%, #e8eaef 100%);
+      box-shadow:
+        inset 0 2px 3px rgba(255, 255, 255, 0.98),
+        inset 0 -3px 6px rgba(130, 136, 150, 0.25),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.85),
+        0 1px 2px rgba(0, 0, 0, 0.45);
+    }
+
+    /* Soft interior cavity gradient behind the vinyl */
+    .squircle-interior-light {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.09) 0%, rgba(0, 0, 0, 0.02) 48%, transparent 72%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0%, rgba(242, 244, 248, 0.4) 55%, rgba(220, 224, 232, 0.5) 100%);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* =========================================================================
+       VINYL RECORD ASSEMBLY (ANIMATED & INTERACTIVE)
+       ========================================================================= */
+    .vinyl-elevator {
+      position: absolute;
+      top: 7.4%;
+      left: 6.8%;
+      width: 86.4%;
+      height: 86.4%;
+      z-index: 2;
+      transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }
+
+    /* Hover or Peek mode glides the record smoothly upward out of the sleeve */
+    .squircle-wrapper:hover .vinyl-elevator,
+    .squircle-wrapper.is-peeking .vinyl-elevator {
+      transform: translateY(-6.8%);
+    }
+
+    .squircle-wrapper.is-peeking:hover .vinyl-elevator {
+      transform: translateY(-8.2%);
+    }
+
+    /* Ambient drop shadow cast by the vinyl disc onto the white casing */
+    .vinyl-disc-shadow {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      box-shadow:
+        0 10px 24px rgba(0, 0, 0, 0.38),
+        0 2px 6px rgba(0, 0, 0, 0.28);
+      pointer-events: none;
+    }
+
+    /* Outer vinyl disc shell */
+    .vinyl-disc {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      overflow: hidden;
+      background: #0d0e11;
+      box-shadow:
+        inset 0 0 0 1.5px rgba(255, 255, 255, 0.14),
+        inset 0 0 14px rgba(0, 0, 0, 0.95);
+    }
+
+    /* Rotating grooved platter (driven smoothly via JS requestAnimationFrame) */
+    .vinyl-platter {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      will-change: transform;
+      /* Fine concentric vinyl micro-grooves + subtle LP track band separations */
+      background:
+        /* Track separation bands */
+        radial-gradient(
+          circle at center,
+          transparent 0%,
+          transparent 34%,
+          rgba(255, 255, 255, 0.055) 34.4%,
+          transparent 35.1%,
+          transparent 53.5%,
+          rgba(255, 255, 255, 0.045) 54%,
+          transparent 54.6%,
+          transparent 72.8%,
+          rgba(255, 255, 255, 0.05) 73.2%,
+          transparent 73.8%,
+          transparent 93%,
+          rgba(255, 255, 255, 0.09) 96.5%,
+          rgba(0, 0, 0, 0.85) 100%
+        ),
+        /* High-density concentric micro-grooves */
+        repeating-radial-gradient(
+          circle at center,
+          rgba(255, 255, 255, 0.055) 0px,
+          rgba(255, 255, 255, 0.01) 0.9px,
+          rgba(0, 0, 0, 0.72) 1.7px,
+          rgba(22, 23, 27, 0.9) 2.6px
+        ),
+        /* Subtle rotating micro-sheen variation so rotation is vividly perceptible */
+        conic-gradient(
+          from 0deg,
+          rgba(255, 255, 255, 0.04) 0deg,
+          rgba(0, 0, 0, 0) 40deg,
+          rgba(255, 255, 255, 0.05) 115deg,
+          rgba(0, 0, 0, 0) 175deg,
+          rgba(255, 255, 255, 0.035) 250deg,
+          rgba(0, 0, 0, 0) 320deg,
+          rgba(255, 255, 255, 0.04) 360deg
+        ),
+        radial-gradient(circle at center, #1c1d22 0%, #0b0c0f 100%);
+    }
+
+    /* Stationary studio specular reflection (stays aligned with overhead light while disc spins) */
+    .vinyl-specular {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      pointer-events: none;
+      background: conic-gradient(
+        from calc(-38deg + var(--light-angle)),
+        rgba(255, 255, 255, 0) 0deg,
+        rgba(255, 255, 255, 0.19) 22deg,
+        rgba(255, 255, 255, 0.04) 44deg,
+        rgba(255, 255, 255, 0) 78deg,
+        rgba(255, 255, 255, 0) 168deg,
+        rgba(255, 255, 255, 0.16) 198deg,
+        rgba(255, 255, 255, 0.03) 224deg,
+        rgba(255, 255, 255, 0) 265deg,
+        rgba(255, 255, 255, 0) 360deg
+      );
+      mix-blend-mode: screen;
+    }
+
+    /* Subtle rim highlight around the vinyl edge */
+    .vinyl-rim {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      pointer-events: none;
+      box-shadow:
+        inset 0 2px 3px rgba(255, 255, 255, 0.24),
+        inset 0 -3px 6px rgba(0, 0, 0, 0.8);
+    }
+
+    /* Brushed-silver / iridescent center label */
+    .vinyl-label-ring {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 34.5%;
+      height: 34.5%;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: linear-gradient(145deg, #2b2d34 0%, #0d0e12 100%);
+      padding: 2.2%;
+      box-shadow:
+        0 2px 8px rgba(0, 0, 0, 0.65),
+        inset 0 1px 1px rgba(255, 255, 255, 0.22);
+    }
+
+    .vinyl-label-metallic {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      overflow: hidden;
+      /* Brushed silver + subtle CD-like prismatic sheen matching the reference aesthetic */
+      background:
+        conic-gradient(
+          from 25deg,
+          #e8ecf2 0deg,
+          #9ca3af 38deg,
+          #f5f8fc 72deg,
+          #c9d9ee 98deg,
+          #d7c8e8 118deg,
+          #757c8a 160deg,
+          #eef2f7 215deg,
+          #b8d8dc 248deg,
+          #e5c8d8 268deg,
+          #7c828f 312deg,
+          #e8ecf2 360deg
+        );
+      box-shadow:
+        inset 0 0 0 1.5px rgba(255, 255, 255, 0.65),
+        inset 0 0 10px rgba(0, 0, 0, 0.38);
+    }
+
+    /* Fine circular brushed-metal texture on the silver label */
+    .vinyl-label-metallic::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: repeating-radial-gradient(
+        circle at center,
+        rgba(255, 255, 255, 0.08) 0px,
+        rgba(0, 0, 0, 0.05) 1px,
+        transparent 2px
+      );
+      opacity: 0.7;
+    }
+
+    /* Subtle rotating notch/marker on the metallic label to emphasize spin */
+    .vinyl-label-spin-accent {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: conic-gradient(
+        from 0deg,
+        rgba(255, 255, 255, 0.26) 0deg,
+        transparent 32deg,
+        transparent 180deg,
+        rgba(0, 0, 0, 0.14) 210deg,
+        transparent 250deg
+      );
+      will-change: transform;
+    }
+
+    /* Inner black collar around the spindle hole */
+    .vinyl-spindle-collar {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 44%;
+      height: 44%;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #24262c 0%, #07080a 72%);
+      box-shadow:
+        0 1px 4px rgba(0, 0, 0, 0.5),
+        inset 0 1px 1.5px rgba(255, 255, 255, 0.22);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Crisp white spindle hole */
+    .vinyl-spindle-hole {
+      width: 42%;
+      height: 42%;
+      border-radius: 50%;
+      background: radial-gradient(circle at 40% 35%, #ffffff 0%, #e7e9ef 100%);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+
+    /* =========================================================================
+       FRONT SCULPTED CURVED SLEEVE POCKET
+       ========================================================================= */
+    .sleeve-pocket-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    .sleeve-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* =========================================================================
+       CUSTOM HANDWRITTEN SIGNATURE ("Soharab")
+       ========================================================================= */
+    .signature-container {
+      position: absolute;
+      left: 5.5%;
+      bottom: 8.5%;
+      width: 48%;
+      z-index: 8;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+    }
+
+    .signature-text {
+      font-family: 'Mrs Saint Delafield', 'Herr Von Muellerhoff', cursive;
+      font-size: calc(var(--icon-size) * 0.185);
+      line-height: 0.9;
+      color: #101216;
+      letter-spacing: 0.01em;
+      transform: rotate(-7.5deg);
+      transform-origin: left center;
+      white-space: nowrap;
+      padding: 6px 14px 10px 6px;
+      /* Subtle ink-on-sleeve depth */
+      text-shadow:
+        0 1px 0 rgba(255, 255, 255, 0.65),
+        0 2px 4px rgba(0, 0, 0, 0.12);
+      /* Pen-stroke reveal animation on load */
+      clip-path: inset(0 100% 0 0);
+      opacity: 0;
+      animation: signatureWrite 1.75s cubic-bezier(0.25, 0.8, 0.25, 1) 0.35s forwards;
+    }
+
+    @keyframes signatureWrite {
+      0% {
+        clip-path: inset(0 100% 0 0);
+        opacity: 0.15;
+        filter: blur(0.6px);
+      }
+      15% {
+        opacity: 1;
+        filter: blur(0);
+      }
+      100% {
+        clip-path: inset(0 0% 0 0);
+        opacity: 1;
+        filter: blur(0);
+      }
+    }
+
+    /* =========================================================================
+       HOLOGRAPHIC COLLECTOR STICKER BADGE
+       ========================================================================= */
+    .collector-badge {
+      position: absolute;
+      right: 9.2%;
+      bottom: 10.8%;
+      width: 31.8%;
+      height: 22.8%;
+      z-index: 9;
+      border-radius: calc(var(--icon-size) * 0.036);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background: #0d0e12;
+      box-shadow:
+        0 6px 14px rgba(0, 0, 0, 0.24),
+        0 2px 4px rgba(0, 0, 0, 0.18),
+        0 0 0 1px rgba(255, 255, 255, 0.65);
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+    }
+
+    .squircle-wrapper:hover .collector-badge {
+      transform: translateY(-1px) scale(1.015);
+      box-shadow:
+        0 9px 18px rgba(0, 0, 0, 0.28),
+        0 2px 5px rgba(0, 0, 0, 0.2),
+        0 0 0 1px rgba(255, 255, 255, 0.85);
+    }
+
+    /* Top ~68% iridescent holographic foil section */
+    .badge-holo-top {
+      position: relative;
+      height: 68%;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 4% 4% 2%;
+      overflow: hidden;
+      background: linear-gradient(
+        118deg,
+        #f8d4e8 0%,
+        #d6e8ff 18%,
+        #d4f7ea 36%,
+        #fff1cc 54%,
+        #e5d4ff 72%,
+        #cceeff 88%,
+        #f8d4e8 100%
+      );
+      background-size: 260% 260%;
+      animation: holoShimmer 6.5s ease-in-out infinite;
+    }
+
+    /* Interactive holographic foil glint responding to mouse position */
+    .badge-holo-top::before {
+      content: '';
+      position: absolute;
+      inset: -40%;
+      background: radial-gradient(
+        circle at var(--holo-shift-x) var(--holo-shift-y),
+        rgba(255, 255, 255, 0.72) 0%,
+        rgba(190, 240, 255, 0.28) 28%,
+        rgba(255, 190, 235, 0.18) 52%,
+        transparent 72%
+      );
+      mix-blend-mode: overlay;
+      pointer-events: none;
+    }
+
+    /* Sweeping diagonal glossy reflection across the foil */
+    .badge-holo-top::after {
+      content: '';
+      position: absolute;
+      top: -60%;
+      left: -120%;
+      width: 75%;
+      height: 220%;
+      background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.55) 50%,
+        transparent 100%
+      );
+      transform: rotate(24deg);
+      animation: badgeGlintSweep 5.2s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    @keyframes holoShimmer {
+      0% {
+        background-position: 0% 50%;
+      }
+      50% {
+        background-position: 100% 50%;
+      }
+      100% {
+        background-position: 0% 50%;
+      }
+    }
+
+    @keyframes badgeGlintSweep {
+      0%,
+      58% {
+        left: -120%;
+        opacity: 0;
+      }
+      66% {
+        opacity: 0.9;
+      }
+      88%,
+      100% {
+        left: 165%;
+        opacity: 0;
+      }
+    }
+
+    .badge-micro {
+      position: relative;
+      z-index: 2;
+      font-family: 'Barlow Condensed', sans-serif;
+      font-weight: 700;
+      font-size: calc(var(--icon-size) * 0.029);
+      letter-spacing: 0.13em;
+      color: #16181e;
+      line-height: 1.05;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .badge-micro .divider {
+      opacity: 0.5;
+      margin: 0 2px;
+    }
+
+    .badge-main {
+      position: relative;
+      z-index: 2;
+      font-family: 'Barlow Condensed', sans-serif;
+      font-weight: 800;
+      font-size: calc(var(--icon-size) * 0.075);
+      letter-spacing: 0.055em;
+      color: #0b0c10;
+      line-height: 0.96;
+      text-transform: uppercase;
+      margin-top: 1px;
+    }
+
+    /* Bottom ~32% solid sleek black strip */
+    .badge-black-bottom {
+      height: 32%;
+      width: 100%;
+      background: linear-gradient(180deg, #121318 0%, #07080b 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 4%;
+    }
+
+    .badge-footer-text {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-weight: 600;
+      font-size: calc(var(--icon-size) * 0.031);
+      letter-spacing: 0.1em;
+      color: #f4f5f8;
+      text-transform: uppercase;
+      white-space: nowrap;
+      line-height: 1;
+    }
+
+    /* Glossy top-edge inner glass highlight over the whole squircle */
+    .squircle-glass-rim {
+      position: absolute;
+      inset: 0;
+      border-radius: var(--squircle-radius);
+      pointer-events: none;
+      z-index: 12;
+      box-shadow:
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
+        inset 0 -2px 4px rgba(0, 0, 0, 0.12);
+    }
+
+    /* =========================================================================
+       MINIMAL CONTROLS & CREDIT FOOTER
+       ========================================================================= */
+    .control-pill {
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    }
+
+    .pill-btn {
+      transition: background-color 0.22s ease, color 0.22s ease, transform 0.18s ease;
+    }
+
+    .pill-btn:hover {
+      background: rgba(255, 255, 255, 0.09);
+      color: #ffffff;
+    }
+
+    .pill-btn:active {
+      transform: scale(0.96);
+    }
+
+    .pill-btn.active {
+      background: rgba(255, 255, 255, 0.13);
+      color: #ffffff;
+    }
+
+    .credit-link {
+      position: relative;
+      color: rgba(255, 255, 255, 0.72);
+      transition: color 0.25s ease, text-shadow 0.25s ease;
+    }
+
+    .credit-link:hover {
+      color: #ffffff;
+      text-shadow: 0 0 14px rgba(210, 228, 255, 0.65);
+    }
+
+    /* Spinning mini indicator dot inside Play/Pause button */
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #4ade80;
+      box-shadow: 0 0 8px rgba(74, 222, 128, 0.8);
+      transition: background-color 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .status-dot.paused {
+      background: #71717a;
+      box-shadow: none;
+    }
+  </style>
+</head>
+
+<body class="studio-bg min-h-screen flex flex-col items-center justify-between px-5 py-8 sm:py-10 selection:bg-white/20 selection:text-white">
+  <!-- Top spacer for balanced vertical centering -->
+  <div class="h-4 sm:h-6" aria-hidden="true"></div>
+
+  <!-- Main Centerpiece Showcase -->
+  <main class="relative flex flex-col items-center justify-center w-full max-w-xl my-auto">
+    <!-- Ambient studio glow behind the icon -->
+    <div class="ambient-glow" aria-hidden="true"></div>
+
+    <!-- 3D Perspective Stage -->
+    <div class="icon-stage">
+      <div
+        id="vinylIcon"
+        class="squircle-wrapper"
+        role="button"
+        tabindex="0"
+        aria-label="Interactive Vinyl App Icon — Click to toggle turntable spin"
+        title="Click to Play / Pause Spin"
+      >
+        <!-- Multi-layered elevated drop shadow -->
+        <div class="squircle-shadow" aria-hidden="true"></div>
+
+        <!-- Squircle Icon Container -->
+        <div class="squircle-body">
+          <!-- Soft interior lighting -->
+          <div class="squircle-interior-light" aria-hidden="true"></div>
+
+          <!-- Animated Vinyl Record -->
+          <div class="vinyl-elevator" id="vinylElevator">
+            <div class="vinyl-disc-shadow" aria-hidden="true"></div>
+
+            <div class="vinyl-disc">
+              <!-- Grooved spinning platter -->
+              <div class="vinyl-platter" id="vinylPlatter"></div>
+
+              <!-- Stationary overhead studio specular reflection -->
+              <div class="vinyl-specular" aria-hidden="true"></div>
+
+              <!-- Rim depth -->
+              <div class="vinyl-rim" aria-hidden="true"></div>
+
+              <!-- Brushed silver / iridescent center label -->
+              <div class="vinyl-label-ring">
+                <div class="vinyl-label-metallic">
+                  <div class="vinyl-label-spin-accent" id="labelSpinAccent"></div>
+                  <div class="vinyl-spindle-collar">
+                    <div class="vinyl-spindle-hole"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sculpted Front Curved Sleeve Pocket (SVG for razor-sharp retina curves) -->
+          <div class="sleeve-pocket-layer" aria-hidden="true">
+            <svg
+              class="sleeve-svg"
+              viewBox="0 0 400 400"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              preserveAspectRatio="none"
+            >
+              <defs>
+                <!-- Soft ambient shadow cast by the pocket lip onto the vinyl behind it -->
+                <filter id="pocketCastShadow" x="-10%" y="-10%" width="120%" height="130%">
+                  <feDropShadow dx="0" dy="-5" stdDeviation="6.5" flood-color="#000000" flood-opacity="0.22" />
+                </filter>
+
+                <!-- Primary pearl-white sculpted sleeve gradient -->
+                <linearGradient id="sleeveSurface" x1="200" y1="204" x2="200" y2="400" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#f7f8fa" />
+                  <stop offset="16%" stop-color="#eceef2" />
+                  <stop offset="52%" stop-color="#e3e6ec" />
+                  <stop offset="86%" stop-color="#f5f6f9" />
+                  <stop offset="100%" stop-color="#ffffff" />
+                </linearGradient>
+
+                <!-- Soft concave sculpted shading in the center pocket -->
+                <radialGradient id="sleeveSculptCenter" cx="50%" cy="66%" r="48%">
+                  <stop offset="0%" stop-color="#cfd4de" stop-opacity="0.58" />
+                  <stop offset="58%" stop-color="#e1e5ed" stop-opacity="0.22" />
+                  <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+                </radialGradient>
+
+                <!-- Left & right vertical pillow highlights -->
+                <linearGradient id="sleeveSideSheen" x1="0" y1="260" x2="400" y2="260" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#ffffff" stop-opacity="0.88" />
+                  <stop offset="9%" stop-color="#d2d6df" stop-opacity="0.32" />
+                  <stop offset="28%" stop-color="#ffffff" stop-opacity="0.06" />
+                  <stop offset="72%" stop-color="#ffffff" stop-opacity="0.06" />
+                  <stop offset="91%" stop-color="#d2d6df" stop-opacity="0.32" />
+                  <stop offset="100%" stop-color="#ffffff" stop-opacity="0.88" />
+                </linearGradient>
+
+                <!-- Specular highlight gradient along the curved top lip -->
+                <linearGradient id="lipHighlight" x1="0" y1="210" x2="400" y2="210" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95" />
+                  <stop offset="24%" stop-color="#ffffff" stop-opacity="1" />
+                  <stop offset="50%" stop-color="#ffffff" stop-opacity="0.82" />
+                  <stop offset="76%" stop-color="#ffffff" stop-opacity="1" />
+                  <stop offset="100%" stop-color="#ffffff" stop-opacity="0.95" />
+                </linearGradient>
+
+                <!-- Subtle underside shadow right below the top lip -->
+                <linearGradient id="lipUnderShadow" x1="200" y1="208" x2="200" y2="268" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#8b92a0" stop-opacity="0.32" />
+                  <stop offset="100%" stop-color="#8b92a0" stop-opacity="0" />
+                </linearGradient>
+
+                <!-- Clip path matching the pocket silhouette -->
+                <clipPath id="pocketClip">
+                  <path d="M 0 212 L 88 212 C 110 212, 122 224, 140 236 C 161 250, 180 256, 200 256 C 220 256, 239 250, 260 236 C 278 224, 290 212, 312 212 L 400 212 L 400 400 L 0 400 Z" />
+                </clipPath>
+              </defs>
+
+              <!-- Base sculpted pocket with soft cast shadow onto the vinyl -->
+              <path
+                d="M 0 212 L 88 212 C 110 212, 122 224, 140 236 C 161 250, 180 256, 200 256 C 220 256, 239 250, 260 236 C 278 224, 290 212, 312 212 L 400 212 L 400 400 L 0 400 Z"
+                fill="url(#sleeveSurface)"
+                filter="url(#pocketCastShadow)"
+              />
+
+              <!-- Interior sculpted shading clipped neatly inside the pocket -->
+              <g clip-path="url(#pocketClip)">
+                <!-- Soft concave center shadow -->
+                <rect x="0" y="200" width="400" height="200" fill="url(#sleeveSculptCenter)" />
+                <!-- Side glossy pillow highlights -->
+                <rect x="0" y="200" width="400" height="200" fill="url(#sleeveSideSheen)" />
+                <!-- Subtle curved bevel shadow just beneath the top edge -->
+                <path
+                  d="M 0 216 L 88 216 C 109 216, 121 228, 139 240 C 160 254, 179 260, 200 260 C 221 260, 240 254, 261 240 C 279 228, 291 216, 312 216 L 400 216"
+                  stroke="url(#lipUnderShadow)"
+                  stroke-width="10"
+                  stroke-linecap="round"
+                  fill="none"
+                />
+              </g>
+
+              <!-- Crisp specular white rim highlight along the curved sleeve lip -->
+              <path
+                d="M 0 212.5 L 88 212.5 C 110 212.5, 122 224.5, 140 236.5 C 161 250.5, 180 256.5, 200 256.5 C 220 256.5, 239 250.5, 260 236.5 C 278 224.5, 290 212.5, 312 212.5 L 400 212.5"
+                stroke="url(#lipHighlight)"
+                stroke-width="3"
+                fill="none"
+              />
+            </svg>
+          </div>
+
+          <!-- Custom Signature: "Soharab" -->
+          <div class="signature-container">
+            <span class="signature-text">Soharab</span>
+          </div>
+
+          <!-- Holographic Collector Sticker Badge -->
+          <div class="collector-badge" aria-label="Scan Organize Discover — Collector's Choice">
+            <div class="badge-holo-top">
+              <div class="badge-micro">
+                SCAN<span class="divider">|</span>ORGANIZE
+              </div>
+              <div class="badge-main">DISCOVER</div>
+            </div>
+            <div class="badge-black-bottom">
+              <span class="badge-footer-text">COLLECTOR'S CHOICE</span>
+            </div>
+          </div>
+
+          <!-- Outer Squircle Glass Rim Highlight -->
+          <div class="squircle-glass-rim" aria-hidden="true"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Minimal Interactive Studio Controls -->
+    <div class="mt-10 sm:mt-12 flex flex-col items-center gap-3 z-10">
+      <div class="control-pill rounded-full p-1.5 flex items-center gap-1.5">
+        <!-- Play / Pause Turntable Spin Toggle -->
+        <button
+          id="toggleSpinBtn"
+          type="button"
+          class="pill-btn active rounded-full px-4 py-2 text-xs sm:text-[13px] font-medium text-zinc-200 flex items-center gap-2.5 cursor-pointer"
+          aria-pressed="true"
+        >
+          <span id="spinStatusDot" class="status-dot" aria-hidden="true"></span>
+          <span id="spinBtnLabel">Spinning · 33⅓ RPM</span>
+        </button>
+
+        <div class="w-px h-4 bg-white/10" aria-hidden="true"></div>
+
+        <!-- Slide / Peek Record Toggle -->
+        <button
+          id="togglePeekBtn"
+          type="button"
+          class="pill-btn rounded-full px-4 py-2 text-xs sm:text-[13px] font-medium text-zinc-300 flex items-center gap-2 cursor-pointer"
+          aria-pressed="false"
+        >
+          <svg
+            id="peekIcon"
+            class="w-3.5 h-3.5 transition-transform duration-300"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <polyline points="18 15 12 9 6 15"></polyline>
+          </svg>
+          <span id="peekBtnLabel">Peek Record</span>
+        </button>
+      </div>
+
+      <p class="text-[11px] tracking-wide text-zinc-500 font-normal">
+        Hover to lift · Move cursor to tilt · Click icon to pause
+      </p>
+    </div>
+  </main>
+
+  <!-- Minimal Credit Footer -->
+  <footer class="mt-8 pt-4 text-center z-10">
+    <p class="text-xs sm:text-[13px] text-zinc-500 tracking-wide font-normal">
+      Designed by <span class="text-zinc-300 font-medium">Soharab</span>
+      <span class="mx-2 text-zinc-700" aria-hidden="true">•</span>
+      <a
+        href="https://sohrabzia.github.io"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="credit-link font-medium underline decoration-white/20 underline-offset-4 hover:decoration-white/60"
+      >
+        sohrabzia.github.io
+      </a>
+    </p>
+  </footer>
+
+  <!-- Lightweight Vanilla JS for Turntable Inertia Spin, 3D Parallax Tilt & Interactions -->
+  <script>
+    (function () {
+      'use strict';
+
+      try {
+        const iconEl = document.getElementById('vinylIcon');
+        const platterEl = document.getElementById('vinylPlatter');
+        const labelSpinEl = document.getElementById('labelSpinAccent');
+        const toggleSpinBtn = document.getElementById('toggleSpinBtn');
+        const spinStatusDot = document.getElementById('spinStatusDot');
+        const spinBtnLabel = document.getElementById('spinBtnLabel');
+        const togglePeekBtn = document.getElementById('togglePeekBtn');
+        const peekBtnLabel = document.getElementById('peekBtnLabel');
+        const peekIcon = document.getElementById('peekIcon');
+        const rootStyle = document.documentElement.style;
+
+        // ---------------------------------------------------------------------
+        // 1. Turntable State (Smooth Inertia Spin-Up & Spin-Down)
+        // ---------------------------------------------------------------------
+        let isSpinning = true;
+        let isPeeking = false;
+        let currentAngle = 0;
+        // 33.33 RPM ≈ 200 deg/sec; tuned slightly gentler (~115 deg/sec) for refined visual elegance
+        const TARGET_SPEED_DEG_PER_SEC = 118;
+        let currentSpeed = TARGET_SPEED_DEG_PER_SEC;
+        let lastFrameTime = performance.now();
+
+        // ---------------------------------------------------------------------
+        // 2. Smooth 3D Perspective Tilt & Dynamic Light Reflection State
+        // ---------------------------------------------------------------------
+        let targetRotateX = 0;
+        let targetRotateY = 0;
+        let currentRotateX = 0;
+        let currentRotateY = 0;
+        let targetHoloX = 50;
+        let targetHoloY = 50;
+        let currentHoloX = 50;
+        let currentHoloY = 50;
+
+        const MAX_TILT_DEG = 10.5;
+
+        // Update UI states for Play / Pause
+        function updateSpinUI() {
+          toggleSpinBtn.setAttribute('aria-pressed', String(isSpinning));
+          toggleSpinBtn.classList.toggle('active', isSpinning);
+          spinStatusDot.classList.toggle('paused', !isSpinning);
+          spinBtnLabel.textContent = isSpinning ? 'Spinning · 33⅓ RPM' : 'Paused';
+        }
+
+        // Update UI states for Peek / Tuck Record
+        function updatePeekUI() {
+          iconEl.classList.toggle('is-peeking', isPeeking);
+          togglePeekBtn.setAttribute('aria-pressed', String(isPeeking));
+          togglePeekBtn.classList.toggle('active', isPeeking);
+          peekBtnLabel.textContent = isPeeking ? 'Tuck Record' : 'Peek Record';
+          peekIcon.style.transform = isPeeking ? 'rotate(180deg)' : 'rotate(0deg)';
+        }
+
+        function toggleSpin() {
+          isSpinning = !isSpinning;
+          updateSpinUI();
+        }
+
+        function togglePeek() {
+          isPeeking = !isPeeking;
+          updatePeekUI();
+        }
+
+        // Event Listeners: Click & Keyboard Support
+        iconEl.addEventListener('click', toggleSpin);
+        iconEl.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleSpin();
+          }
+        });
+
+        toggleSpinBtn.addEventListener('click', toggleSpin);
+        togglePeekBtn.addEventListener('click', togglePeek);
+
+        // Mouse Parallax 3D Tilt across the viewport
+        window.addEventListener(
+          'mousemove',
+          function (e) {
+            const rect = iconEl.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+
+            // Normalize cursor offset relative to viewport size for smooth studio tilt
+            const normX = Math.max(-1, Math.min(1, (e.clientX - centerX) / (window.innerWidth * 0.45)));
+            const normY = Math.max(-1, Math.min(1, (e.clientY - centerY) / (window.innerHeight * 0.45)));
+
+            targetRotateY = normX * MAX_TILT_DEG;
+            targetRotateX = -normY * MAX_TILT_DEG;
+
+            // Shift holographic foil shimmer subtly with pointer position
+            targetHoloX = 50 + normX * 42;
+            targetHoloY = 50 + normY * 42;
+          },
+          { passive: true }
+        );
+
+        // Reset tilt gracefully when pointer leaves window
+        document.addEventListener('mouseleave', function () {
+          targetRotateX = 0;
+          targetRotateY = 0;
+          targetHoloX = 50;
+          targetHoloY = 50;
+        });
+
+        // Touch-friendly subtle tilt when dragging over the icon on mobile
+        iconEl.addEventListener(
+          'touchmove',
+          function (e) {
+            if (!e.touches || !e.touches.length) return;
+            const touch = e.touches[0];
+            const rect = iconEl.getBoundingClientRect();
+            const normX = Math.max(-1, Math.min(1, ((touch.clientX - rect.left) / rect.width - 0.5) * 2));
+            const normY = Math.max(-1, Math.min(1, ((touch.clientY - rect.top) / rect.height - 0.5) * 2));
+            targetRotateY = normX * (MAX_TILT_DEG * 0.85);
+            targetRotateX = -normY * (MAX_TILT_DEG * 0.85);
+            targetHoloX = 50 + normX * 40;
+            targetHoloY = 50 + normY * 40;
+          },
+          { passive: true }
+        );
+
+        iconEl.addEventListener(
+          'touchend',
+          function () {
+            targetRotateX = 0;
+            targetRotateY = 0;
+            targetHoloX = 50;
+            targetHoloY = 50;
+          },
+          { passive: true }
+        );
+
+        // ---------------------------------------------------------------------
+        // 3. Main Animation Loop (60fps+ Silky Smooth Interpolation)
+        // ---------------------------------------------------------------------
+        function animate(now) {
+          const dt = Math.min((now - lastFrameTime) / 1000, 0.05);
+          lastFrameTime = now;
+
+          // Smooth turntable speed inertia (realistic ramp up / coast down)
+          const targetSpeed = isSpinning ? TARGET_SPEED_DEG_PER_SEC : 0;
+          currentSpeed += (targetSpeed - currentSpeed) * Math.min(1, dt * 4.5);
+
+          if (currentSpeed > 0.05) {
+            currentAngle = (currentAngle + currentSpeed * dt) % 360;
+            const rotationTransform = 'rotate(' + currentAngle.toFixed(2) + 'deg)';
+            platterEl.style.transform = rotationTransform;
+            labelSpinEl.style.transform = rotationTransform;
+          }
+
+          // Smoothly lerp 3D tilt and holographic lighting variables
+          const tiltEase = Math.min(1, dt * 7.5);
+          currentRotateX += (targetRotateX - currentRotateX) * tiltEase;
+          currentRotateY += (targetRotateY - currentRotateY) * tiltEase;
+          currentHoloX += (targetHoloX - currentHoloX) * tiltEase;
+          currentHoloY += (targetHoloY - currentHoloY) * tiltEase;
+
+          iconEl.style.transform =
+            'rotateX(' + currentRotateX.toFixed(2) + 'deg) rotateY(' + currentRotateY.toFixed(2) + 'deg)';
+
+          rootStyle.setProperty('--holo-shift-x', currentHoloX.toFixed(1) + '%');
+          rootStyle.setProperty('--holo-shift-y', currentHoloY.toFixed(1) + '%');
+          rootStyle.setProperty('--light-angle', (currentRotateY * 1.4).toFixed(2) + 'deg');
+
+          requestAnimationFrame(animate);
+        }
+
+        // Kick off animation loop on load
+        requestAnimationFrame(animate);
+      } catch (err) {
+        console.error('Error initializing vinyl showcase:', err);
+      }
+    })();
+  </script>
+</body>
+</html>

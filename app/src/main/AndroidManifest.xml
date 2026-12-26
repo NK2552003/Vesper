@@ -54,6 +54,9 @@
                 <data android:scheme="https" />
                 <data android:mimeType="video/*" />
                 <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+                <data android:mimeType="application/x-matroska" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
 
             <!-- Open With: HLS playlists (.m3u8) -->
@@ -95,6 +98,23 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name=".widget.VesperMediaWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.widget.ACTION_PLAY_PAUSE" />
+                <action android:name="com.example.widget.ACTION_NEXT" />
+                <action android:name="com.example.widget.ACTION_PREV" />
+                <action android:name="com.example.widget.ACTION_TOGGLE_FAVORITE" />
+                <action android:name="com.example.widget.ACTION_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/vesper_media_widget_info" />
+        </receiver>
     </application>
 
 </manifest>

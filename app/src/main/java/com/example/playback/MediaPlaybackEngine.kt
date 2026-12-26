@@ -2,12 +2,15 @@ package com.example.playback
 
 import android.content.Context
 import android.content.Intent
+import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.example.data.LibraryRepository
+import com.example.widget.VesperMediaWidgetProvider
 import androidx.annotation.OptIn
 import androidx.documentfile.provider.DocumentFile
 import androidx.media3.common.C
@@ -70,6 +73,7 @@ class MediaPlaybackEngine(
     private var positionPollingJob: Job? = null
     private var activeLoadJob: Job? = null
     private var activeSubtitleLoadJob: Job? = null
+    private var activeLyricsJob: Job? = null
     private var delayedSubtitleJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var reconnectJob: Job? = null
@@ -197,9 +201,11 @@ class MediaPlaybackEngine(
                 if (isAppInForeground) startPositionPolling()
                 ensurePlaybackServiceRunning()
             } else {
+                VesperPlayerHolder.spectrumProcessor.resetBands()
                 stopPositionPolling()
                 persistCurrentProgress(force = true)
             }
+            publishWidgetSnapshot()
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -399,6 +405,36 @@ class MediaPlaybackEngine(
         loadPlaylistIndex(safeIdx)
     }
 
+    /**
+     * Apple Music-style "Play Next": inserts [items] immediately after the currently playing track.
+     */
+    fun playNext(items: List<PlaylistItem>) {
+        if (items.isEmpty()) return
+        val current = _state.value
+        if (current.playlist.isEmpty() || current.currentIndex !in current.playlist.indices) {
+            openPlaylistItems(items, startIndex = 0)
+            return
+        }
+        val insertAt = (current.currentIndex + 1).coerceAtMost(current.playlist.size)
+        val updated = current.playlist.toMutableList().apply {
+            addAll(insertAt, items)
+        }
+        _state.update { it.copy(playlist = updated) }
+    }
+
+    /**
+     * Apple Music-style "Add to Queue": appends [items] to the end of the active queue.
+     */
+    fun addToQueue(items: List<PlaylistItem>) {
+        if (items.isEmpty()) return
+        val current = _state.value
+        if (current.playlist.isEmpty()) {
+            openPlaylistItems(items, startIndex = 0)
+            return
+        }
+        _state.update { it.copy(playlist = it.playlist + items) }
+    }
+
     private fun applyNewItems(newItems: List<PlaylistItem>, append: Boolean) {
         val current = _state.value
         if (append && current.playlist.isNotEmpty()) {
@@ -555,7 +591,9 @@ class MediaPlaybackEngine(
         delayedSubtitleJob?.cancel()
         activeLoadJob?.cancel()
         activeSubtitleLoadJob?.cancel()
+        activeLyricsJob?.cancel()
         userStopped = false
+        VesperPlayerHolder.spectrumProcessor.resetBands()
         stopPositionPolling()
         shuffleHistory.clear()
         player.playWhenReady = false
@@ -575,6 +613,7 @@ class MediaPlaybackEngine(
                 audioDelayMs = current.audioDelayMs
             )
         }
+        publishWidgetSnapshot()
     }
 
     fun retry() {
@@ -733,6 +772,48 @@ class MediaPlaybackEngine(
         _state.update { it.copy(equalizer = next) }
     }
 
+    fun setBassBoostStrength(strength: Int) {
+        val clamped = strength.coerceIn(0, EqualizerState.MAX_EFFECT_STRENGTH)
+        val next = _state.value.equalizer.copy(
+            enabled = true,
+            bassBoostStrength = clamped
+        )
+        audioEqualizer.attachAudioSession(player.audioSessionId)
+        audioEqualizer.applyState(next)
+        _state.update { it.copy(equalizer = next) }
+    }
+
+    fun setVirtualizerStrength(strength: Int) {
+        val clamped = strength.coerceIn(0, EqualizerState.MAX_EFFECT_STRENGTH)
+        val next = _state.value.equalizer.copy(
+            enabled = true,
+            virtualizerStrength = clamped
+        )
+        audioEqualizer.attachAudioSession(player.audioSessionId)
+        audioEqualizer.applyState(next)
+        _state.update { it.copy(equalizer = next) }
+    }
+
+    fun toggleVideoMirror() {
+        _state.update { it.copy(isVideoMirrored = !it.isVideoMirrored) }
+    }
+
+    fun switchToAudioMode() {
+        if (!_state.value.hasMedia) return
+        _state.update { it.copy(mediaKind = MediaKind.AUDIO) }
+    }
+
+    fun loadExternalLyrics(lrcUri: Uri) {
+        val targetMediaUri = _state.value.mediaUri ?: return
+        activeLyricsJob?.cancel()
+        activeLyricsJob = scope.launch {
+            val loaded = LyricsEngine.loadLyricsFromUri(appContext, lrcUri)
+            if (_state.value.mediaUri == targetMediaUri && loaded != null) {
+                _state.update { it.copy(lyrics = loaded) }
+            }
+        }
+    }
+
     fun setSleepTimer(option: SleepTimerOption) {
         cancelSleepTimer()
         if (option == SleepTimerOption.OFF) {
@@ -833,7 +914,15 @@ class MediaPlaybackEngine(
                 )
             }
 
-            val mediaItem = buildMediaItem(mediaUri, _state.value.title, _state.value.isNetworkStream, updatedSubs)
+            val mediaItem = buildMediaItem(
+                uri = mediaUri,
+                title = _state.value.title,
+                artist = _state.value.artist,
+                album = _state.value.album,
+                artworkBytes = null,
+                isNetworkStream = _state.value.isNetworkStream,
+                externalSubs = updatedSubs
+            )
             player.trackSelectionParameters = player.trackSelectionParameters
                 .buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -931,6 +1020,7 @@ class MediaPlaybackEngine(
         delayedSubtitleJob?.cancel()
         activeLoadJob?.cancel()
         activeSubtitleLoadJob?.cancel()
+        activeLyricsJob?.cancel()
         stopPositionPolling()
         unregisterNetworkCallback()
         audioEqualizer.release()
@@ -965,11 +1055,13 @@ class MediaPlaybackEngine(
         val generation = ++loadGeneration
         activeLoadJob?.cancel()
         activeSubtitleLoadJob?.cancel()
+        activeLyricsJob?.cancel()
         clearPendingSeek()
         if (!preserveReconnectState) {
             cancelReconnect()
         }
         userStopped = false
+        VesperPlayerHolder.spectrumProcessor.resetBands()
         stopPositionPolling()
 
         // Synchronously halt previous media so fast open/close or quick switching
@@ -986,6 +1078,10 @@ class MediaPlaybackEngine(
                 currentIndex = index,
                 mediaUri = item.uri,
                 title = item.title,
+                artist = "",
+                album = "",
+                lyrics = null,
+                isVideoMirrored = false,
                 mediaKind = item.mediaKind,
                 videoWidth = 0,
                 videoHeight = 0,
@@ -1048,6 +1144,33 @@ class MediaPlaybackEngine(
             }
             if (generation != loadGeneration) return@launch
 
+            val mediaInfo = withContext(Dispatchers.IO) {
+                var artist = ""
+                var album = ""
+                if (!item.isNetworkStream) {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(appContext, item.uri)
+                        artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.trim().orEmpty()
+                        album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim().orEmpty()
+                    } catch (_: Exception) {
+                        // Optional tag metadata
+                    } finally {
+                        runCatching { retriever.release() }
+                    }
+                }
+                val artworkBytes = LibraryRepository.extractNotificationArtworkBytes(
+                    context = appContext,
+                    uri = item.uri,
+                    kind = item.mediaKind
+                )
+                Triple(artist, album, artworkBytes)
+            }
+            if (generation != loadGeneration) return@launch
+            val (artistName, albumName, artworkBytes) = mediaInfo
+
+            _state.update { it.copy(artist = artistName, album = albumName) }
+
             try {
                 player.trackSelectionParameters = player.trackSelectionParameters
                     .buildUpon()
@@ -1056,7 +1179,15 @@ class MediaPlaybackEngine(
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !_state.value.subtitlesEnabled)
                     .build()
 
-                val mediaItem = buildMediaItem(item.uri, item.title, item.isNetworkStream, emptyList())
+                val mediaItem = buildMediaItem(
+                    uri = item.uri,
+                    title = item.title,
+                    artist = artistName,
+                    album = albumName,
+                    artworkBytes = artworkBytes,
+                    isNetworkStream = item.isNetworkStream,
+                    externalSubs = emptyList()
+                )
                 if (resumeMs > 0L) {
                     player.setMediaItem(mediaItem, resumeMs)
                     emitProgress(resumeMs, 0L, 0L)
@@ -1067,9 +1198,17 @@ class MediaPlaybackEngine(
                 player.prepare()
                 player.playWhenReady = autoPlay
                 ensurePlaybackServiceRunning()
+                publishWidgetSnapshot(artworkBytes = artworkBytes)
 
                 if (!item.isNetworkStream) {
                     onMediaOpened(item.uri, item.title, item.mediaKind, resumeMs, 0L)
+                    // Auto-detect sidecar .lrc or embedded song lyrics asynchronously
+                    activeLyricsJob = scope.launch {
+                        val detectedLyrics = LyricsEngine.detectLyricsForMedia(appContext, item.uri, item.title)
+                        if (generation == loadGeneration && detectedLyrics != null) {
+                            _state.update { it.copy(lyrics = detectedLyrics) }
+                        }
+                    }
                 }
             } catch (t: Throwable) {
                 if (generation != loadGeneration) return@launch
@@ -1085,20 +1224,53 @@ class MediaPlaybackEngine(
         }
     }
 
+    private fun publishWidgetSnapshot(artworkBytes: ByteArray? = null) {
+        val snap = _state.value
+        val subtitle = when {
+            snap.artist.isNotBlank() && snap.album.isNotBlank() -> "${snap.artist} • ${snap.album}"
+            snap.artist.isNotBlank() -> snap.artist
+            snap.isNetworkStream -> PlaylistQueueLogic.detectStreamProtocol(snap.mediaUri?.toString().orEmpty())
+            snap.hasMedia -> if (snap.mediaKind == MediaKind.AUDIO) "Audio" else "Video"
+            else -> ""
+        }
+        VesperMediaWidgetProvider.publishState(
+            context = appContext,
+            mediaUri = snap.mediaUri,
+            title = snap.title,
+            subtitle = subtitle,
+            mediaKind = snap.mediaKind,
+            isPlaying = snap.isPlaying,
+            positionMs = currentPositionMs(),
+            durationMs = currentDurationMs(),
+            artworkBytes = artworkBytes
+        )
+    }
+
     private fun buildMediaItem(
         uri: Uri,
         title: String,
+        artist: String,
+        album: String,
+        artworkBytes: ByteArray?,
         isNetworkStream: Boolean,
         externalSubs: List<ExternalSubtitle>
     ): MediaItem {
+        val resolvedArtist = artist.ifBlank {
+            if (isNetworkStream) PlaylistQueueLogic.detectStreamProtocol(uri.toString()) else "Vesper"
+        }
+        val metadataBuilder = MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(resolvedArtist)
+        if (album.isNotBlank()) {
+            metadataBuilder.setAlbumTitle(album)
+        }
+        if (artworkBytes != null && artworkBytes.isNotEmpty()) {
+            metadataBuilder.setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+        }
+
         val builder = MediaItem.Builder()
             .setUri(uri)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(title)
-                    .setArtist(if (isNetworkStream) PlaylistQueueLogic.detectStreamProtocol(uri.toString()) else "Vesper")
-                    .build()
-            )
+            .setMediaMetadata(metadataBuilder.build())
 
         val lowerUrl = uri.toString().lowercase(Locale.US)
         if (lowerUrl.contains(".m3u8")) {
@@ -1728,10 +1900,12 @@ class MediaPlaybackEngine(
         private val RECONNECT_BACKOFF_MS = longArrayOf(1_500L, 3_000L, 5_000L)
 
         private val VIDEO_EXTENSIONS = listOf(
-            ".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts", ".3gp", ".flv"
+            ".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts", ".m2ts", ".mts",
+            ".3gp", ".3g2", ".flv", ".f4v", ".wmv", ".asf", ".mpg", ".mpeg", ".vob", ".ogv", ".rmvb"
         )
         private val AUDIO_EXTENSIONS = listOf(
-            ".mp3", ".flac", ".wav", ".aac", ".ogg", ".m4a", ".opus", ".wma"
+            ".mp3", ".flac", ".wav", ".aac", ".ogg", ".oga", ".m4a", ".m4b", ".opus",
+            ".wma", ".alac", ".aiff", ".aif", ".amr", ".ac3", ".eac3", ".dts", ".mid", ".midi"
         )
     }
 }

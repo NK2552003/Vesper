@@ -36,11 +36,15 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -69,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.playback.EqualizerPreset
 import com.example.playback.EqualizerState
+import com.example.playback.MediaKind
 import com.example.playback.PlaybackSnapshot
 import com.example.playback.SleepTimerOption
 import com.example.playback.formatTimecode
@@ -101,7 +106,12 @@ fun QuickSettingsSlideOverPanel(
     onSetAbPointB: () -> Unit,
     onClearAbRepeat: () -> Unit,
     onStopPlayback: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onBassBoostChange: (Int) -> Unit = {},
+    onVirtualizerChange: (Int) -> Unit = {},
+    onToggleVideoMirror: (() -> Unit)? = null,
+    onCaptureScreenshot: (() -> Unit)? = null,
+    onPlayAsAudio: (() -> Unit)? = null
 ) {
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
@@ -191,6 +201,110 @@ fun QuickSettingsSlideOverPanel(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(spacing.md)
                     ) {
+                        // 0. Pro Video Tools (Mirror, Screenshot, Play as Audio)
+                        if (
+                            playback.mediaKind != MediaKind.AUDIO &&
+                            (onToggleVideoMirror != null || onCaptureScreenshot != null || onPlayAsAudio != null)
+                        ) {
+                            QuickSettingsSectionCard(
+                                icon = Icons.Rounded.Tune,
+                                title = stringResource(R.string.qs_pro_video_tools)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (onToggleVideoMirror != null) {
+                                        FilledTonalButton(
+                                            onClick = onToggleVideoMirror,
+                                            shape = RoundedCornerShape(999.dp),
+                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                containerColor = if (playback.isVideoMirrored) colors.accent else colors.panelElevated,
+                                                contentColor = if (playback.isVideoMirrored) colors.onAccent else colors.textPrimary
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("qs_video_mirror_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Flip,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = stringResource(R.string.qs_mirror_video),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    if (onCaptureScreenshot != null) {
+                                        FilledTonalButton(
+                                            onClick = {
+                                                onDismiss()
+                                                onCaptureScreenshot()
+                                            },
+                                            shape = RoundedCornerShape(999.dp),
+                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                containerColor = colors.panelElevated,
+                                                contentColor = colors.textPrimary
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("qs_video_screenshot_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PhotoCamera,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = stringResource(R.string.qs_screenshot),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                                if (onPlayAsAudio != null) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            onDismiss()
+                                            onPlayAsAudio()
+                                        },
+                                        shape = RoundedCornerShape(999.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = colors.accentContainer,
+                                            contentColor = colors.onAccentContainer
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("qs_play_as_audio_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Headphones,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.qs_play_as_audio),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         // 1. Subtitle Delay (-5.0s to +5.0s, 100ms steps)
                         QuickSettingsSectionCard(
                             icon = Icons.Rounded.Subtitles,
@@ -334,6 +448,76 @@ fun QuickSettingsSlideOverPanel(
                                                 modifier = Modifier.width(30.dp)
                                             )
                                         }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(6.dp))
+
+                                    // Bass Boost (0..1000 -> 0..100%)
+                                    val bassPct = (playback.equalizer.bassBoostStrength / 10f).roundToInt().coerceIn(0, 100)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.qs_bass_boost),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.textSecondary,
+                                            modifier = Modifier.width(74.dp)
+                                        )
+                                        Slider(
+                                            value = playback.equalizer.bassBoostStrength.toFloat(),
+                                            onValueChange = { onBassBoostChange(it.roundToInt()) },
+                                            valueRange = 0f..1000f,
+                                            colors = SliderDefaults.colors(
+                                                thumbColor = colors.accent,
+                                                activeTrackColor = colors.accent,
+                                                inactiveTrackColor = colors.trackBackground
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("qs_bass_boost_slider")
+                                        )
+                                        Text(
+                                            text = "$bassPct%",
+                                            style = VesperTheme.timecodeStyle,
+                                            color = colors.textPrimary,
+                                            modifier = Modifier.width(36.dp)
+                                        )
+                                    }
+
+                                    // 3D Surround Virtualizer (0..1000 -> 0..100%)
+                                    val virtPct = (playback.equalizer.virtualizerStrength / 10f).roundToInt().coerceIn(0, 100)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.qs_virtualizer),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.textSecondary,
+                                            modifier = Modifier.width(74.dp)
+                                        )
+                                        Slider(
+                                            value = playback.equalizer.virtualizerStrength.toFloat(),
+                                            onValueChange = { onVirtualizerChange(it.roundToInt()) },
+                                            valueRange = 0f..1000f,
+                                            colors = SliderDefaults.colors(
+                                                thumbColor = colors.accent,
+                                                activeTrackColor = colors.accent,
+                                                inactiveTrackColor = colors.trackBackground
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("qs_virtualizer_slider")
+                                        )
+                                        Text(
+                                            text = "$virtPct%",
+                                            style = VesperTheme.timecodeStyle,
+                                            color = colors.textPrimary,
+                                            modifier = Modifier.width(36.dp)
+                                        )
                                     }
                                 }
                             }

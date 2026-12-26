@@ -7,8 +7,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import com.example.R
+import com.example.data.FavoriteMediaEntity
+import com.example.data.FavoriteMediaRepository
 import com.example.data.LastPlaybackSession
 import com.example.data.LibraryFolderEntity
+import com.example.data.LibraryLogic
 import com.example.data.LibraryMediaEntity
 import com.example.data.LibraryMediaFilter
 import com.example.data.LibraryQualityFilter
@@ -37,7 +40,9 @@ import com.example.playback.PlaylistItem
 import com.example.playback.SkipDirection
 import com.example.playback.SkipFeedback
 import com.example.playback.SleepTimerOption
+import com.example.playback.VesperPlayerHolder
 import com.example.ui.components.VesperDockTab
+import com.example.widget.VesperMediaWidgetProvider
 import com.example.ui.theme.AccentOption
 import com.example.ui.theme.SubtitleColorOption
 import com.example.ui.theme.SubtitleStylePreset
@@ -101,7 +106,8 @@ data class LibraryUiState(
     val isScanning: Boolean = false,
     val scanProgress: LibraryScanProgress? = null,
     val errorMessage: String? = null,
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val isLibraryLoaded: Boolean = false
 )
 
 data class PlayerUiState(
@@ -109,8 +115,11 @@ data class PlayerUiState(
     val overlay: PlayerOverlayState = PlayerOverlayState(),
     val recentMedia: List<RecentMediaEntity> = emptyList(),
     val streamHistory: List<StreamUrlEntity> = emptyList(),
+    val favorites: List<FavoriteMediaEntity> = emptyList(),
+    val favoriteUris: Set<String> = emptySet(),
     val preferences: UserPreferences = UserPreferences(),
     val preferencesLoaded: Boolean = false,
+    val isInitialRestoreComplete: Boolean = false,
     val library: LibraryUiState = LibraryUiState()
 )
 
@@ -129,9 +138,11 @@ class PlayerViewModel(
         appContext = application.applicationContext,
         dao = database.libraryDao()
     )
+    private val favoriteRepository = FavoriteMediaRepository(database.favoriteMediaDao())
     private val preferencesRepository = UserPreferencesRepository(application.applicationContext)
 
     private val latestPrefs = MutableStateFlow(UserPreferences())
+    private val initialRestoreComplete = MutableStateFlow(false)
 
     private val engine = MediaPlaybackEngine(
         appContext = application.applicationContext,
@@ -187,6 +198,7 @@ class PlayerViewModel(
 
     val player: Player get() = engine.player
     val playbackProgress: StateFlow<PlaybackProgress> = engine.progress
+    val spectrumBands: StateFlow<FloatArray> = VesperPlayerHolder.spectrumProcessor.spectrumBands
 
     private val overlayState = MutableStateFlow(
         PlayerOverlayState(
@@ -217,7 +229,7 @@ class PlayerViewModel(
         libraryRepository.allMedia,
         libraryControlsState
     ) { folders, items, controls ->
-        controls.copy(folders = folders, mediaItems = items)
+        controls.copy(folders = folders, mediaItems = items, isLibraryLoaded = true)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -243,9 +255,16 @@ class PlayerViewModel(
 
     val uiState: StateFlow<PlayerUiState> = combine(
         coreUiState,
-        libraryStateFlow
-    ) { core, library ->
-        core.copy(library = library)
+        libraryStateFlow,
+        favoriteRepository.favorites,
+        initialRestoreComplete
+    ) { core, library, favorites, restoreDone ->
+        core.copy(
+            library = library,
+            favorites = favorites,
+            favoriteUris = favorites.map { it.uriString }.toSet(),
+            isInitialRestoreComplete = restoreDone
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -290,49 +309,76 @@ class PlayerViewModel(
         }
 
         // Restore playback cleanly across process death (video, audio, or stream) or relaunch audio Mini Player
+        // Gates splash pre-draw until complete so app never flashes empty state -> home -> old file.
         viewModelScope.launch {
-            val savedUriStr = savedStateHandle.get<String>(KEY_MEDIA_URI)
-            val savedPosMs = savedStateHandle.get<Long>(KEY_POSITION_MS) ?: 0L
-            val savedIsStream = savedStateHandle.get<Boolean>(KEY_IS_STREAM) ?: false
+            try {
+                val savedUriStr = savedStateHandle.get<String>(KEY_MEDIA_URI)
+                val savedPosMs = savedStateHandle.get<Long>(KEY_POSITION_MS) ?: 0L
+                val savedIsStream = savedStateHandle.get<Boolean>(KEY_IS_STREAM) ?: false
 
-            if (!savedUriStr.isNullOrBlank() && !engine.state.value.hasMedia) {
-                if (savedIsStream) {
-                    engine.openStreamUrl(
-                        rawUrl = savedUriStr,
-                        startPositionOverrideMs = savedPosMs.takeIf { it > 1_000L },
-                        autoPlay = false
-                    )
-                    return@launch
-                } else {
-                    val uri = Uri.parse(savedUriStr)
-                    if (historyRepository.isUriAccessible(uri)) {
-                        engine.openSingleMedia(
-                            uri = uri,
+                if (!savedUriStr.isNullOrBlank() && !engine.state.value.hasMedia) {
+                    if (savedIsStream) {
+                        engine.openStreamUrl(
+                            rawUrl = savedUriStr,
                             startPositionOverrideMs = savedPosMs.takeIf { it > 1_000L },
                             autoPlay = false
                         )
                         return@launch
+                    } else {
+                        val uri = Uri.parse(savedUriStr)
+                        if (historyRepository.isUriAccessible(uri)) {
+                            engine.openSingleMedia(
+                                uri = uri,
+                                startPositionOverrideMs = savedPosMs.takeIf { it > 1_000L },
+                                autoPlay = false
+                            )
+                            return@launch
+                        }
                     }
                 }
-            }
 
-            val prefs = preferencesRepository.preferences.first()
-            val lastSession = preferencesRepository.lastSession.first()
-            if (
-                prefs.resumeEnabled &&
-                lastSession != null &&
-                !lastSession.isNetworkStream &&
-                lastSession.mediaKind == MediaKind.AUDIO &&
-                !engine.state.value.hasMedia
-            ) {
-                val uri = Uri.parse(lastSession.uriString)
-                if (historyRepository.isUriAccessible(uri)) {
-                    overlayState.update { it.copy(isPlayerMinimized = true) }
-                    savedStateHandle[KEY_IS_MINIMIZED] = true
-                    engine.openSingleMedia(
-                        uri = uri,
-                        startPositionOverrideMs = lastSession.positionMs.takeIf { it > 1_000L },
-                        autoPlay = false
+                val prefs = preferencesRepository.preferences.first()
+                val lastSession = preferencesRepository.lastSession.first()
+                if (
+                    prefs.resumeEnabled &&
+                    lastSession != null &&
+                    !lastSession.isNetworkStream &&
+                    lastSession.mediaKind == MediaKind.AUDIO &&
+                    !engine.state.value.hasMedia
+                ) {
+                    val uri = Uri.parse(lastSession.uriString)
+                    if (historyRepository.isUriAccessible(uri)) {
+                        overlayState.update { it.copy(isPlayerMinimized = true) }
+                        savedStateHandle[KEY_IS_MINIMIZED] = true
+                        engine.openSingleMedia(
+                            uri = uri,
+                            startPositionOverrideMs = lastSession.positionMs.takeIf { it > 1_000L },
+                            autoPlay = false
+                        )
+                    }
+                }
+            } finally {
+                initialRestoreComplete.value = true
+            }
+        }
+
+        // Keep home-screen widget heart state synced with Room Favorites
+        viewModelScope.launch {
+            combine(engine.state, favoriteRepository.favorites) { snap, favs ->
+                snap to favs.any { it.uriString == snap.mediaUri?.toString() }
+            }.collect { (snap, isFav) ->
+                if (snap.hasMedia) {
+                    VesperMediaWidgetProvider.publishState(
+                        context = getApplication(),
+                        mediaUri = snap.mediaUri,
+                        title = snap.title,
+                        subtitle = snap.artist?.takeIf { it.isNotBlank() }
+                            ?: if (snap.isPlaying) "Playing" else "Paused",
+                        mediaKind = snap.mediaKind,
+                        isPlaying = snap.isPlaying,
+                        positionMs = engine.currentPositionMs(),
+                        durationMs = snap.durationMs,
+                        isFavorite = isFav
                     )
                 }
             }
@@ -574,9 +620,12 @@ class PlayerViewModel(
 
     fun toggleLibraryViewMode() {
         libraryControlsState.update {
-            it.copy(
-                viewMode = if (it.viewMode == LibraryViewMode.GRID) LibraryViewMode.LIST else LibraryViewMode.GRID
-            )
+            val next = when (it.viewMode) {
+                LibraryViewMode.GRID -> LibraryViewMode.LIST
+                LibraryViewMode.LIST -> LibraryViewMode.TILES
+                LibraryViewMode.TILES -> LibraryViewMode.GRID
+            }
+            it.copy(viewMode = next)
         }
     }
 
@@ -591,6 +640,12 @@ class PlayerViewModel(
         }
     }
 
+    fun navigateFolderUp() {
+        val current = libraryControlsState.value.selectedFolderUri
+        val parent = LibraryLogic.parentTreeBucketKey(current)
+        selectLibraryFolder(parent)
+    }
+
     fun openFolderFromHome(bucketKey: String) {
         savedStateHandle[KEY_SELECTED_FOLDER] = bucketKey
         libraryControlsState.update {
@@ -602,6 +657,90 @@ class PlayerViewModel(
             )
         }
         selectDockTab(VesperDockTab.HOME)
+    }
+
+    fun setHomeMediaFilter(filter: LibraryMediaFilter) {
+        viewModelScope.launch { preferencesRepository.setHomeMediaFilter(filter) }
+    }
+
+    fun setAutoRotateVideoEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setAutoRotateVideoEnabled(enabled) }
+    }
+
+    // --- Loved / Favorites (Lark / Apple Music style) ---
+
+    fun toggleFavoriteForCurrent() {
+        val snap = engine.state.value
+        val uri = snap.mediaUri ?: return
+        viewModelScope.launch {
+            val nowLoved = favoriteRepository.toggleFavorite(
+                uriString = uri.toString(),
+                title = snap.title.ifBlank { getApplication<Application>().getString(R.string.untitled_media) },
+                mediaKind = snap.mediaKind.name,
+                durationMs = snap.durationMs,
+                thumbnailPath = uiState.value.library.mediaItems
+                    .firstOrNull { it.uriString == uri.toString() }?.thumbnailPath
+            )
+            showLibraryStatus(
+                if (nowLoved) "Added \"${snap.title}\" to Loved"
+                else "Removed \"${snap.title}\" from Loved"
+            )
+        }
+    }
+
+    fun toggleFavoriteForLibraryItem(item: LibraryMediaEntity) {
+        viewModelScope.launch {
+            val kind = MediaKind.entries.firstOrNull { it.name == item.mediaKind } ?: MediaKind.VIDEO
+            val nowLoved = favoriteRepository.toggleFavorite(
+                uriString = item.uriString,
+                title = item.title,
+                mediaKind = kind.name,
+                durationMs = item.durationMs,
+                thumbnailPath = item.thumbnailPath
+            )
+            showLibraryStatus(
+                if (nowLoved) "Loved \"${item.title}\""
+                else "Removed \"${item.title}\" from Loved"
+            )
+        }
+    }
+
+    fun playFavorites() {
+        val favs = uiState.value.favorites
+        if (favs.isEmpty()) return
+        val queue = favs.map { fav ->
+            PlaylistItem(
+                uri = Uri.parse(fav.uriString),
+                title = fav.title,
+                mediaKind = MediaKind.entries.firstOrNull { it.name == fav.mediaKind } ?: MediaKind.AUDIO,
+                isNetworkStream = false
+            )
+        }
+        resetOverlaysForPlayback(keepMinimized = false)
+        engine.openPlaylistItems(queue, startIndex = 0)
+        showControlsTemporarily()
+    }
+
+    fun playNextLibraryItem(item: LibraryMediaEntity) {
+        val kind = MediaKind.entries.firstOrNull { it.name == item.mediaKind } ?: MediaKind.VIDEO
+        val entry = PlaylistItem(
+            uri = Uri.parse(item.uriString),
+            title = item.title,
+            mediaKind = kind,
+            isNetworkStream = false
+        )
+        val hasActiveQueue = engine.state.value.hasMedia
+        engine.playNext(listOf(entry))
+        if (!hasActiveQueue) {
+            resetOverlaysForPlayback(keepMinimized = false)
+            showControlsTemporarily()
+        } else {
+            showLibraryStatus("Playing \"${item.title}\" next")
+        }
+    }
+
+    fun showTransientStatus(message: String) {
+        showLibraryStatus(message)
     }
 
     fun setLibrarySearchQuery(query: String) {
@@ -814,6 +953,36 @@ class PlayerViewModel(
 
     fun setEqualizerBandLevel(bandIndex: Int, levelDb: Float) {
         engine.setEqualizerBandLevel(bandIndex, levelDb)
+    }
+
+    fun setBassBoostStrength(strength: Int) {
+        engine.setBassBoostStrength(strength)
+    }
+
+    fun setVirtualizerStrength(strength: Int) {
+        engine.setVirtualizerStrength(strength)
+    }
+
+    fun toggleVideoMirror() {
+        engine.toggleVideoMirror()
+        showControlsTemporarily()
+    }
+
+    fun switchVideoToAudioMode() {
+        engine.switchToAudioMode()
+        savedStateHandle[KEY_IS_FULLSCREEN] = false
+        overlayState.update {
+            it.copy(
+                isFullscreen = false,
+                isQuickSettingsVisible = false,
+                isPlayerMinimized = false,
+                controlsVisible = true
+            )
+        }
+    }
+
+    fun loadExternalLyrics(uri: Uri) {
+        engine.loadExternalLyrics(uri)
     }
 
     fun setSleepTimer(option: SleepTimerOption) {

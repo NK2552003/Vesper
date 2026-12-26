@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -24,7 +25,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -43,14 +45,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,11 +65,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Screen 9 — Floating Liquid Glass Mini Player Bar:
- * Floats cleanly above the iOS 27 Glass Dock (phones) or bottom content margin (tablets/desktops)
- * whenever audio playback is minimized while browsing.
- * Supports Play/Pause, Next, Close/Stop, live progress hairline, and tap-to-expand into the
- * full Now-Playing audio screen.
+ * Floating Translucent Glass Mini Player Card:
+ * Displays a crisp frosted background card with artwork (or rotating mini vinyl disc),
+ * live progress bar, Heart favorite toggle, Play/Pause, Next, and Close controls.
  */
 @Composable
 fun VesperMiniPlayerBar(
@@ -80,7 +79,9 @@ fun VesperMiniPlayerBar(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     progressFlow: StateFlow<PlaybackProgress>? = null,
-    backdropState: VesperBackdropState? = null
+    backdropState: VesperBackdropState? = null,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null
 ) {
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
@@ -102,8 +103,11 @@ fun VesperMiniPlayerBar(
         label = "mini_player_scale"
     )
 
+    val initialArt = remember(playback.mediaUri, cachedThumbnailPath) {
+        LibraryRepository.getCachedArtworkSync(playback.mediaUri, cachedThumbnailPath)
+    }
     val artworkBitmap by produceState<Bitmap?>(
-        initialValue = null,
+        initialValue = initialArt,
         key1 = playback.mediaUri,
         key2 = cachedThumbnailPath
     ) {
@@ -127,26 +131,30 @@ fun VesperMiniPlayerBar(
             .fillMaxWidth()
             .scale(pressScale)
             .shadow(
-                elevation = 3.dp,
+                elevation = 8.dp,
                 shape = shape,
-                ambientColor = colors.glassShadow,
-                spotColor = colors.glassShadow
+                ambientColor = Color.Black.copy(alpha = 0.35f),
+                spotColor = Color.Black.copy(alpha = 0.40f)
             )
             .clip(shape)
+            .border(
+                width = 0.75.dp,
+                color = colors.divider.copy(alpha = 0.36f),
+                shape = shape
+            )
             .testTag("mini_player_bar")
     ) {
-        // Clean Android background color + live backdrop blur (no gradient)
+        // Rich frosted glass card background so the mini player always has a distinct surface
         VesperBackdropBlurBackground(
             backdropState = backdropState,
             shape = shape,
-            tintColor = colors.glassDock,
-            fallbackTintColor = colors.glassDockFallback,
-            blurRadius = 20.dp,
+            tintColor = colors.panelElevated.copy(alpha = 0.86f),
+            fallbackTintColor = colors.panelElevated.copy(alpha = 0.95f),
+            blurRadius = 22.dp,
             modifier = Modifier.matchParentSize()
         )
 
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Isolated live playback progress hairline (only this hairline redraws on 250ms ticks)
             MiniPlayerProgressHairline(
                 progressFlow = effectiveProgressFlow,
                 isLiveStream = playback.isLiveStream
@@ -155,10 +163,9 @@ fun VesperMiniPlayerBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(end = 4.dp),
+                    .padding(end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Edge-to-edge tappable artwork + title expand region
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -173,12 +180,11 @@ fun VesperMiniPlayerBar(
                         .padding(start = spacing.sm, end = spacing.xs, top = spacing.xs, bottom = spacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Rounded album artwork thumbnail
                     Box(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(spacing.itemRadius))
-                            .background(colors.accentContainer),
+                            .background(colors.panel),
                         contentAlignment = Alignment.Center
                     ) {
                         val bmp = artworkBitmap
@@ -190,18 +196,16 @@ fun VesperMiniPlayerBar(
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(22.dp)
+                            MiniVinylDiscThumb(
+                                isPlaying = playback.isPlaying,
+                                accentColor = colors.accent,
+                                modifier = Modifier.size(38.dp)
                             )
                         }
                     }
 
                     Spacer(modifier = Modifier.width(spacing.sm))
 
-                    // Track title & live timecode
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -217,12 +221,25 @@ fun VesperMiniPlayerBar(
                         MiniPlayerTimeSubtitle(
                             progressFlow = effectiveProgressFlow,
                             isLiveStream = playback.isLiveStream,
-                            statusLabel = statusLabel
+                            statusLabel = playback.artist.ifBlank { statusLabel }
                         )
                     }
                 }
 
-                // Pure icon-only transport actions (>= 48.dp touch targets)
+                if (onToggleFavorite != null) {
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.testTag("mini_player_favorite_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = stringResource(R.string.cd_favorite_toggle),
+                            tint = if (isFavorite) Color(0xFFE5486A) else colors.textSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
                 IconButton(
                     onClick = onPlayPause,
                     modifier = Modifier.testTag("mini_player_play_pause_button")
@@ -281,7 +298,7 @@ private fun MiniPlayerProgressHairline(
     LinearProgressIndicator(
         progress = { progress },
         color = colors.accent,
-        trackColor = colors.panelElevated.copy(alpha = 0.45f),
+        trackColor = colors.divider.copy(alpha = 0.25f),
         drawStopIndicator = {},
         modifier = Modifier
             .fillMaxWidth()

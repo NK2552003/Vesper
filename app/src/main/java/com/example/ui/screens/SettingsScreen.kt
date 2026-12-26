@@ -122,6 +122,7 @@ fun SettingsScreen(
     onResumeEnabledChange: (Boolean) -> Unit,
     onBackgroundAudioEnabledChange: (Boolean) -> Unit,
     onAutoPipEnabledChange: (Boolean) -> Unit = {},
+    onAutoRotateVideoChange: (Boolean) -> Unit = {},
     onSubtitleStyleChange: (SubtitleStylePreset) -> Unit,
     onSubtitleColorChange: (SubtitleColorOption) -> Unit = {},
     onSubtitleFontSizeChange: (Float) -> Unit,
@@ -261,6 +262,15 @@ fun SettingsScreen(
                         testTag = "settings_auto_pip_switch"
                     )
                 }
+
+                Spacer(modifier = Modifier.height(spacing.md))
+                ToggleSettingRow(
+                    title = stringResource(R.string.settings_auto_rotate_video),
+                    subtitle = stringResource(R.string.settings_auto_rotate_video_desc),
+                    checked = preferences.autoRotateVideoEnabled,
+                    onCheckedChange = onAutoRotateVideoChange,
+                    testTag = "settings_auto_rotate_switch"
+                )
             }
 
             // 2. Subtitles Section

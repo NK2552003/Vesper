@@ -11,6 +11,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -140,6 +141,17 @@ fun VesperFloatingGlassHeader(
                     spotColor = colors.glassShadow
                 )
                 .clip(shape)
+                .then(
+                    if (floatingBgAlpha > 0.05f) {
+                        Modifier.border(
+                            width = 0.6.dp,
+                            color = colors.divider.copy(alpha = 0.24f * floatingBgAlpha),
+                            shape = shape
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
                 .animateContentSize(
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
@@ -148,14 +160,14 @@ fun VesperFloatingGlassHeader(
                 )
                 .testTag(headerTestTag)
         ) {
-            // Transparent at top so background matches screen cleanly; floating blur pill on scroll
+            // Transparent at top so background matches screen cleanly; translucent frosted pill on scroll
             if (floatingBgAlpha > 0.01f) {
                 VesperBackdropBlurBackground(
                     backdropState = backdropState,
                     shape = shape,
-                    tintColor = colors.glassDock,
-                    fallbackTintColor = colors.glassDockFallback,
-                    blurRadius = 20.dp,
+                    tintColor = colors.background.copy(alpha = 0.54f),
+                    fallbackTintColor = colors.background.copy(alpha = 0.72f),
+                    blurRadius = 22.dp,
                     modifier = Modifier
                         .matchParentSize()
                         .alpha(floatingBgAlpha)

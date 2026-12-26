@@ -100,6 +100,10 @@ data class PlaybackProgress(
 data class PlaybackSnapshot(
     val mediaUri: Uri? = null,
     val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val lyrics: SongLyrics? = null,
+    val isVideoMirrored: Boolean = false,
     val mediaKind: MediaKind = MediaKind.UNKNOWN,
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,

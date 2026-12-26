@@ -13,7 +13,8 @@ enum class LibraryTab {
 
 enum class LibraryViewMode {
     GRID,
-    LIST
+    LIST,
+    TILES
 }
 
 enum class LibraryQualityFilter {
@@ -43,7 +44,15 @@ data class LibraryFolderGroup(
     val displayName: String,
     val parentLabel: String?,
     val itemCount: Int,
-    val coverThumbnailPath: String?
+    val coverThumbnailPath: String?,
+    val subfolderCount: Int = 0,
+    val videoCount: Int = 0,
+    val audioCount: Int = 0
+)
+
+data class FolderLevelContents(
+    val subfolders: List<LibraryFolderGroup>,
+    val directItems: List<LibraryMediaEntity>
 )
 
 /**
@@ -55,6 +64,8 @@ object LibraryLogic {
     private const val LONG_VIDEO_THRESHOLD_MS = 10L * 60L * 1000L // 10 minutes
     private const val LONG_AUDIO_THRESHOLD_MS = 5L * 60L * 1000L  // 5 minutes
     const val SUBFOLDER_PREFIX = "sub::"
+    const val TREE_NODE_PREFIX = "tree::"
+    const val FAVORITES_BUCKET_KEY = "smart::favorites"
 
     private val EXCLUDED_AUDIO_FOLDER_TOKENS = listOf(
         "whatsapp voice notes",
@@ -255,12 +266,167 @@ object LibraryLogic {
                 displayName = name,
                 parentLabel = parentLabel,
                 itemCount = items.size,
-                coverThumbnailPath = cover
+                coverThumbnailPath = cover,
+                videoCount = items.count { it.mediaKind == MediaKind.VIDEO.name },
+                audioCount = items.count { it.mediaKind == MediaKind.AUDIO.name }
             )
         }.sortedWith(
             compareByDescending<LibraryFolderGroup> { it.itemCount > 0 }
                 .thenBy { it.displayName.lowercase(Locale.US) }
         )
+    }
+
+    /**
+     * Extracts clean hierarchical path segments for an indexed media item so nested app/storage
+     * directories (e.g. Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Video)
+     * organize cleanly into Parent -> Subfolder trees (e.g. ["WhatsApp Business", "WhatsApp Business Video"]).
+     */
+    fun extractHierarchySegments(
+        item: LibraryMediaEntity,
+        rootFolderName: String
+    ): List<String> {
+        val rawPath = when {
+            item.folderTreeUri.startsWith(LibraryRepository.STORAGE_BUCKET_PREFIX) -> {
+                item.folderTreeUri.removePrefix(LibraryRepository.STORAGE_BUCKET_PREFIX)
+            }
+            else -> {
+                val decoded = extractDecodedSafDocumentPath(item.uriString)
+                val parent = decoded?.substringBeforeLast('/', "")
+                parent?.substringAfterLast(':').orEmpty().ifBlank { rootFolderName }
+            }
+        }
+        val rawSegments = rawPath
+            .replace('\\', '/')
+            .split('/')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+
+        if (rawSegments.isEmpty()) return listOf(rootFolderName.ifBlank { "Media" })
+
+        // Strip Android scoped-storage boilerplate ("Android/media/com.whatsapp.w4b/..." and redundant "/Media/")
+        val cleaned = mutableListOf<String>()
+        var idx = 0
+        if (rawSegments.size >= 3 &&
+            rawSegments[0].equals("Android", ignoreCase = true) &&
+            (rawSegments[1].equals("media", ignoreCase = true) || rawSegments[1].equals("data", ignoreCase = true)) &&
+            rawSegments[2].contains('.')
+        ) {
+            idx = 3
+        }
+        while (idx < rawSegments.size) {
+            val seg = rawSegments[idx]
+            val isRedundantMediaBridge = seg.equals("Media", ignoreCase = true) &&
+                cleaned.isNotEmpty() &&
+                idx < rawSegments.lastIndex
+            if (!isRedundantMediaBridge) {
+                cleaned.add(seg)
+            }
+            idx++
+        }
+        return if (cleaned.isNotEmpty()) cleaned else listOf(rootFolderName.ifBlank { "Media" })
+    }
+
+    /**
+     * Builds one level of the hierarchical folder tree (top-level when [parentBucketKey] is null,
+     * or child subfolders + direct files when drilled inside a parent folder like "WhatsApp Business").
+     */
+    fun buildFolderTreeLevel(
+        folders: List<LibraryFolderEntity>,
+        mediaItems: List<LibraryMediaEntity>,
+        parentBucketKey: String? = null,
+        mediaFilter: LibraryMediaFilter = LibraryMediaFilter.ALL
+    ): FolderLevelContents {
+        val filteredItems = when (mediaFilter) {
+            LibraryMediaFilter.ALL -> mediaItems
+            LibraryMediaFilter.VIDEO -> mediaItems.filter { it.mediaKind == MediaKind.VIDEO.name }
+            LibraryMediaFilter.AUDIO -> mediaItems.filter { it.mediaKind == MediaKind.AUDIO.name }
+        }
+
+        val rootNamesByUri = folders.associate { it.treeUriString to it.displayName }
+        val parentSegments = when {
+            parentBucketKey == null -> emptyList()
+            parentBucketKey.startsWith(TREE_NODE_PREFIX) -> {
+                parentBucketKey.removePrefix(TREE_NODE_PREFIX)
+                    .split('/')
+                    .filter { it.isNotBlank() }
+            }
+            else -> {
+                // Backward compatibility when a legacy bucketKey/treeUri is passed
+                val matchedItems = filteredItems.filter { item ->
+                    val rootName = rootNamesByUri[item.folderTreeUri] ?: "Media"
+                    val (bucketKey, _, _) = resolveFolderBucket(item, rootName)
+                    bucketKey == parentBucketKey || item.folderTreeUri == parentBucketKey
+                }
+                return FolderLevelContents(subfolders = emptyList(), directItems = matchedItems)
+            }
+        }
+
+        val childBuckets = linkedMapOf<String, MutableList<Pair<LibraryMediaEntity, List<String>>>>()
+        val directItems = mutableListOf<LibraryMediaEntity>()
+
+        for (item in filteredItems) {
+            val rootName = rootNamesByUri[item.folderTreeUri] ?: "Media"
+            val segs = extractHierarchySegments(item, rootName)
+
+            val matchesParent = parentSegments.size <= segs.size &&
+                parentSegments.indices.all { i -> segs[i].equals(parentSegments[i], ignoreCase = true) }
+            if (!matchesParent) continue
+
+            if (segs.size == parentSegments.size) {
+                directItems.add(item)
+            } else {
+                val nextSeg = segs[parentSegments.size]
+                val childPathKey = (parentSegments + nextSeg).joinToString("/")
+                childBuckets.getOrPut(childPathKey) { mutableListOf() }.add(item to segs)
+            }
+        }
+
+        val subfolders = childBuckets.map { (pathKey, entries) ->
+            val items = entries.map { it.first }
+            val displayName = pathKey.substringAfterLast('/')
+            val parentLabel = pathKey.substringBeforeLast('/', "").takeIf { it.isNotBlank() }
+            val childDepth = parentSegments.size + 1
+            val distinctChildDirs = entries
+                .mapNotNull { (_, segs) -> segs.getOrNull(childDepth)?.lowercase(Locale.US) }
+                .toSet()
+            val cover = items.firstOrNull { !it.thumbnailPath.isNullOrBlank() }?.thumbnailPath
+            LibraryFolderGroup(
+                bucketKey = "$TREE_NODE_PREFIX$pathKey",
+                rootTreeUri = items.first().folderTreeUri,
+                displayName = displayName,
+                parentLabel = parentLabel,
+                itemCount = items.size,
+                coverThumbnailPath = cover,
+                subfolderCount = distinctChildDirs.size,
+                videoCount = items.count { it.mediaKind == MediaKind.VIDEO.name },
+                audioCount = items.count { it.mediaKind == MediaKind.AUDIO.name }
+            )
+        }.sortedWith(
+            compareByDescending<LibraryFolderGroup> { it.itemCount > 0 }
+                .thenBy { it.displayName.lowercase(Locale.US) }
+        )
+
+        return FolderLevelContents(
+            subfolders = subfolders,
+            directItems = directItems
+        )
+    }
+
+    /**
+     * Returns the parent tree bucket key for hierarchical back navigation (or null when at root).
+     */
+    fun parentTreeBucketKey(bucketKey: String?): String? {
+        if (bucketKey == null || !bucketKey.startsWith(TREE_NODE_PREFIX)) return null
+        val path = bucketKey.removePrefix(TREE_NODE_PREFIX)
+        val lastSlash = path.lastIndexOf('/')
+        return if (lastSlash <= 0) null else "$TREE_NODE_PREFIX${path.substring(0, lastSlash)}"
+    }
+
+    fun treeBucketDisplayName(bucketKey: String): String {
+        val cleaned = bucketKey
+            .removePrefix(TREE_NODE_PREFIX)
+            .removePrefix(SUBFOLDER_PREFIX)
+        return cleaned.substringAfterLast('/').substringAfterLast(':').ifBlank { cleaned }
     }
 
     fun filterAndSort(
@@ -301,6 +467,14 @@ object LibraryLogic {
                 LibraryTab.AUDIO -> item.mediaKind == MediaKind.AUDIO.name
                 LibraryTab.FOLDERS -> when {
                     selectedFolderUri == null -> true
+                    selectedFolderUri.startsWith(TREE_NODE_PREFIX) -> {
+                        val expectedSegments = selectedFolderUri.removePrefix(TREE_NODE_PREFIX)
+                            .split('/')
+                            .filter { it.isNotBlank() }
+                        val itemSegs = extractHierarchySegments(item, "Media")
+                        itemSegs.size >= expectedSegments.size &&
+                            expectedSegments.indices.all { i -> itemSegs[i].equals(expectedSegments[i], ignoreCase = true) }
+                    }
                     selectedFolderUri.startsWith(SUBFOLDER_PREFIX) -> {
                         val expectedDir = selectedFolderUri.removePrefix(SUBFOLDER_PREFIX)
                         val decodedDoc = extractDecodedSafDocumentPath(item.uriString)

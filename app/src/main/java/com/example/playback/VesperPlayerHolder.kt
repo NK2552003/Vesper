@@ -36,6 +36,10 @@ object VesperPlayerHolder {
     private var mediaSession: MediaSession? = null
 
     val audioDelayProcessor: AudioDelayProcessor = AudioDelayProcessor()
+    val spectrumProcessor: RealTimeSpectrumAudioProcessor = RealTimeSpectrumAudioProcessor()
+
+    @Synchronized
+    fun peekPlayer(): ExoPlayer? = exoPlayer
 
     private var activeUiClients: Int = 0
 
@@ -56,7 +60,7 @@ object VesperPlayerHolder {
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(audioDelayProcessor))
+                    .setAudioProcessors(arrayOf(audioDelayProcessor, spectrumProcessor))
                     .build()
             }
         }

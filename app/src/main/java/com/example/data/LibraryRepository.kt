@@ -147,6 +147,11 @@ class LibraryRepository(
                 true,
                 observer
             )
+            resolver.registerContentObserver(
+                MediaStore.Files.getContentUri("external"),
+                true,
+                observer
+            )
         }
         awaitClose {
             runCatching { resolver.unregisterContentObserver(observer) }
@@ -900,13 +905,32 @@ class LibraryRepository(
         private const val INCREMENTAL_UPSERT_BATCH = 12
 
         private val VIDEO_EXTENSIONS = listOf(
-            ".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts", ".3gp", ".flv"
+            ".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts", ".m2ts", ".mts",
+            ".flv", ".f4v", ".wmv", ".mpg", ".mpeg", ".vob", ".ogv", ".3gp", ".3g2",
+            ".rmvb", ".asf"
         )
         private val AUDIO_EXTENSIONS = listOf(
-            ".mp3", ".flac", ".wav", ".aac", ".ogg", ".m4a", ".opus", ".wma"
+            ".mp3", ".flac", ".wav", ".aac", ".ogg", ".m4a", ".opus", ".wma",
+            ".alac", ".aiff", ".aif", ".ape", ".wv", ".mka", ".ac3", ".eac3", ".dts",
+            ".mid", ".midi"
         )
 
-        private val memoryThumbCache = object : LruCache<String, Bitmap>(64) {}
+        private val memoryThumbCache = object : LruCache<String, Bitmap>(180) {}
+
+        /**
+         * Synchronous in-memory cache lookup so Compose cards render thumbnails on frame 1
+         * without flicker or disk reload when navigating back from folders or the player.
+         */
+        fun getCachedThumbnailSync(path: String?): Bitmap? {
+            if (path.isNullOrBlank()) return null
+            return memoryThumbCache.get(path)
+        }
+
+        fun getCachedArtworkSync(uri: Uri?, cachedPath: String?): Bitmap? {
+            getCachedThumbnailSync(cachedPath)?.let { return it }
+            if (uri == null) return null
+            return memoryThumbCache.get("art::$uri")
+        }
 
         suspend fun loadThumbnailBitmap(path: String?): Bitmap? {
             if (path.isNullOrBlank()) return null
@@ -954,6 +978,114 @@ class LibraryRepository(
                     runCatching { retriever.release() }
                 }
             }
+        }
+
+        /**
+         * Returns compressed PNG/JPEG bytes for Android's MediaStyle lock-screen & notification card
+         * background: embedded album art -> video frame -> sculpted vinyl record fallback bitmap.
+         */
+        suspend fun extractNotificationArtworkBytes(
+            context: Context,
+            uri: Uri?,
+            kind: MediaKind
+        ): ByteArray? = withContext(Dispatchers.IO) {
+            if (uri != null) {
+                val scheme = uri.scheme?.lowercase(Locale.US)
+                if (scheme != "http" && scheme != "https" && scheme != "rtsp" && scheme != "rtmps") {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(context.applicationContext, uri)
+                        val embedded = retriever.embeddedPicture
+                        if (embedded != null && embedded.isNotEmpty()) {
+                            return@withContext embedded
+                        }
+                        if (kind == MediaKind.VIDEO) {
+                            val frame = retriever.getFrameAtTime(
+                                2_000_000L,
+                                MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                            ) ?: retriever.frameAtTime
+                            if (frame != null) {
+                                val out = java.io.ByteArrayOutputStream()
+                                frame.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                                frame.recycle()
+                                return@withContext out.toByteArray()
+                            }
+                        }
+                    } catch (_: Exception) {
+                        // Fall through to sculpted vinyl cover artwork
+                    } finally {
+                        runCatching { retriever.release() }
+                    }
+                }
+            }
+            renderVinylFallbackNotificationArtwork()
+        }
+
+        /**
+         * Renders a high-contrast 320x320 studio vinyl cover bitmap so Android's media notification
+         * always displays a rich background card even for songs/streams without embedded cover art.
+         */
+        internal fun renderVinylFallbackNotificationArtwork(): ByteArray? {
+            return runCatching {
+                val size = 320
+                val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bmp)
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+                // Dark studio backdrop
+                paint.shader = android.graphics.RadialGradient(
+                    size * 0.5f,
+                    size * 0.44f,
+                    size * 0.72f,
+                    intArrayOf(0xFF23252E.toInt(), 0xFF101116.toInt(), 0xFF070709.toInt()),
+                    floatArrayOf(0f, 0.58f, 1f),
+                    android.graphics.Shader.TileMode.CLAMP
+                )
+                canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), paint)
+                paint.shader = null
+
+                val cx = size * 0.5f
+                val cy = size * 0.48f
+                val discR = size * 0.39f
+
+                // Black vinyl disc
+                paint.color = 0xFF0C0D11.toInt()
+                canvas.drawCircle(cx, cy, discR, paint)
+
+                // Subtle concentric grooves
+                paint.style = android.graphics.Paint.Style.STROKE
+                paint.strokeWidth = 1.4f
+                for (rStep in 1..14) {
+                    val r = discR * (0.38f + rStep * 0.042f)
+                    paint.color = if (rStep % 4 == 0) 0x24FFFFFF else 0x10FFFFFF
+                    canvas.drawCircle(cx, cy, r, paint)
+                }
+
+                // Metallic brushed silver label
+                paint.style = android.graphics.Paint.Style.FILL
+                paint.shader = android.graphics.LinearGradient(
+                    cx - discR * 0.34f,
+                    cy - discR * 0.34f,
+                    cx + discR * 0.34f,
+                    cy + discR * 0.34f,
+                    intArrayOf(0xFFE7ECF3.toInt(), 0xFFA2A9B7.toInt(), 0xFFD9C7E8.toInt(), 0xFFEAEFF6.toInt()),
+                    null,
+                    android.graphics.Shader.TileMode.CLAMP
+                )
+                canvas.drawCircle(cx, cy, discR * 0.34f, paint)
+                paint.shader = null
+
+                // Dark collar + white spindle hole
+                paint.color = 0xFF111217.toInt()
+                canvas.drawCircle(cx, cy, discR * 0.14f, paint)
+                paint.color = 0xFFF5F6FA.toInt()
+                canvas.drawCircle(cx, cy, discR * 0.055f, paint)
+
+                val out = java.io.ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.PNG, 92, out)
+                bmp.recycle()
+                out.toByteArray()
+            }.getOrNull()
         }
     }
 }

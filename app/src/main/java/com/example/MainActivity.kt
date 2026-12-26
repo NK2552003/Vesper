@@ -3,16 +3,28 @@ package com.example
 import android.Manifest
 import android.app.PictureInPictureParams
 import android.content.ClipDescription
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Rational
+import android.view.OrientationEventListener
+import android.view.PixelCopy
+import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -21,14 +33,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
@@ -167,10 +177,92 @@ class MainActivity : ComponentActivity() {
                     viewModel = playerViewModel,
                     isPipSupported = isPipSupported,
                     onVideoBoundsChanged = { rect -> videoSourceRect = rect },
-                    onRequestEnterPip = { enterVideoPictureInPicture() }
+                    onRequestEnterPip = { enterVideoPictureInPicture() },
+                    onCaptureScreenshot = { captureVideoScreenshot() }
                 )
             }
         }
+
+        // Zero-Flash Boot Gate: hold splash draw until preferences, Room library, and initial session restore finish
+        val contentView: View = findViewById(android.R.id.content)
+        val bootStartMs = SystemClock.elapsedRealtime()
+        contentView.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                val state = playerViewModel.uiState.value
+                val ready = (state.preferencesLoaded && state.library.isLibraryLoaded && state.isInitialRestoreComplete) ||
+                    (SystemClock.elapsedRealtime() - bootStartMs >= 450L)
+                if (ready) {
+                    contentView.viewTreeObserver.removeOnPreDrawListener(this)
+                }
+                return ready
+            }
+        })
+    }
+
+    internal fun captureVideoScreenshot() {
+        val rect = videoSourceRect
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || rect == null || rect.width() <= 0 || rect.height() <= 0) {
+            playerViewModel.showTransientStatus(getString(R.string.screenshot_failed_message))
+            return
+        }
+        val bitmap = try {
+            Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
+        } catch (_: Throwable) {
+            playerViewModel.showTransientStatus(getString(R.string.screenshot_failed_message))
+            return
+        }
+        try {
+            PixelCopy.request(
+                window,
+                rect,
+                bitmap,
+                { copyResult ->
+                    if (copyResult == PixelCopy.SUCCESS) {
+                        saveBitmapToGallery(bitmap)
+                    } else {
+                        bitmap.recycle()
+                        playerViewModel.showTransientStatus(getString(R.string.screenshot_failed_message))
+                    }
+                },
+                Handler(Looper.getMainLooper())
+            )
+        } catch (_: Throwable) {
+            bitmap.recycle()
+            playerViewModel.showTransientStatus(getString(R.string.screenshot_failed_message))
+        }
+    }
+
+    private fun saveBitmapToGallery(bitmap: Bitmap) {
+        val fileName = "Vesper_${System.currentTimeMillis()}.png"
+        val resolver = contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Vesper")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        if (uri == null) {
+            bitmap.recycle()
+            playerViewModel.showTransientStatus(getString(R.string.screenshot_failed_message))
+            return
+        }
+        val saved = runCatching {
+            resolver.openOutputStream(uri)?.use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            } ?: false
+        }.getOrDefault(false)
+        bitmap.recycle()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            runCatching { resolver.update(uri, values, null, null) }
+        }
+        playerViewModel.showTransientStatus(
+            getString(if (saved) R.string.screenshot_saved_message else R.string.screenshot_failed_message)
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -283,7 +375,8 @@ private fun VesperAppRoot(
     viewModel: PlayerViewModel,
     isPipSupported: Boolean,
     onVideoBoundsChanged: (Rect) -> Unit,
-    onRequestEnterPip: () -> Unit
+    onRequestEnterPip: () -> Unit,
+    onCaptureScreenshot: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = VesperTheme.colors
@@ -449,9 +542,26 @@ private fun VesperAppRoot(
         }
     }
 
+    val openLyricsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { lyricsUri: Uri? ->
+        if (lyricsUri != null) {
+            try {
+                activity.contentResolver.takePersistableUriPermission(
+                    lyricsUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: SecurityException) {
+                // Session read grant is sufficient
+            }
+            viewModel.loadExternalLyrics(lyricsUri)
+        }
+    }
+
     val launchOpenFiles: (Boolean) -> Unit = { append ->
         appendFilesOnPick = append
-        openMultipleFilesLauncher.launch(arrayOf("video/*", "audio/*"))
+        // Support any local media file / container extension
+        openMultipleFilesLauncher.launch(arrayOf("*/*"))
     }
 
     val launchOpenFolder: (Boolean) -> Unit = { append ->
@@ -461,6 +571,10 @@ private fun VesperAppRoot(
 
     val launchOpenSubtitle: () -> Unit = {
         openSubtitleLauncher.launch(arrayOf("*/*"))
+    }
+
+    val launchOpenLyrics: () -> Unit = {
+        openLyricsLauncher.launch(arrayOf("*/*"))
     }
 
     // Sync immersive fullscreen system bars
@@ -532,6 +646,65 @@ private fun VesperAppRoot(
             !uiState.overlay.isPlayerMinimized -> AppRootRoute.PLAYER
         else -> AppRootRoute.MAIN_SHELL
     }
+
+    // Real Auto-Rotation Sensor Detection (Issue 11) with hysteresis & system auto-rotate respect
+    var manualOrientationOverride by remember { mutableStateOf<Int?>(null) }
+    val autoRotateActive = activeRoute == AppRootRoute.PLAYER &&
+        uiState.preferences.autoRotateVideoEnabled &&
+        !uiState.overlay.isScreenLocked &&
+        !uiState.overlay.isInPipMode
+
+    DisposableEffect(activity, autoRotateActive) {
+        if (!autoRotateActive) {
+            onDispose { }
+        } else {
+            val listener = object : OrientationEventListener(activity) {
+                private var lastBandOrientation: Int = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+
+                override fun onOrientationChanged(orientation: Int) {
+                    if (orientation == ORIENTATION_UNKNOWN) return
+                    val systemAutoRotate = runCatching {
+                        Settings.System.getInt(
+                            activity.contentResolver,
+                            Settings.System.ACCELEROMETER_ROTATION,
+                            1
+                        ) == 1
+                    }.getOrDefault(true)
+                    if (!systemAutoRotate) return
+
+                    val targetOrientation = when (orientation) {
+                        in 65..115 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                        in 245..295 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        in 0..25, in 335..360 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        else -> return
+                    }
+
+                    // If user manually rotated, release override only once device tilts into the manual target band
+                    val manual = manualOrientationOverride
+                    if (manual != null) {
+                        val matchesManual = (manual == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE &&
+                            (targetOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE ||
+                                targetOrientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE)) ||
+                            (manual == ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT &&
+                                targetOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+                        if (!matchesManual) return
+                        manualOrientationOverride = null
+                    }
+
+                    if (targetOrientation != lastBandOrientation && activity.requestedOrientation != targetOrientation) {
+                        lastBandOrientation = targetOrientation
+                        activity.requestedOrientation = targetOrientation
+                    }
+                }
+            }
+            if (listener.canDetectOrientation()) {
+                listener.enable()
+            }
+            onDispose { listener.disable() }
+        }
+    }
+
+    val isCurrentFavorite = uiState.playback.mediaUri?.toString()?.let { it in uiState.favoriteUris } ?: false
 
     val showNavigationShell = activeRoute == AppRootRoute.MAIN_SHELL
     val showMiniPlayer = showNavigationShell &&
@@ -667,263 +840,132 @@ private fun VesperAppRoot(
                     .weight(1f)
                     .fillMaxSize()
             ) {
-                AnimatedContent(
-                    targetState = activeRoute,
+                // Base Layer: MAIN_SHELL stays permanently mounted so exiting player NEVER repaints cards or resets scroll!
+                HorizontalPager(
+                    state = mainPagerState,
+                    beyondViewportPageCount = 1,
+                    userScrollEnabled = showNavigationShell && uiState.library.selectedFolderUri == null,
                     modifier = Modifier
                         .fillMaxSize()
-                        .vesperBackdropSource(shellBackdropState),
-                    transitionSpec = {
-                        fadeIn(tween(VesperMotion.EmphasizedDurationMs)) togetherWith
-                            fadeOut(tween(VesperMotion.StandardDurationMs))
-                    },
-                    label = "app_root_transition"
-                ) { route ->
-                    when (route) {
-                        AppRootRoute.MAIN_SHELL -> HorizontalPager(
-                            state = mainPagerState,
-                            beyondViewportPageCount = 1,
-                            modifier = Modifier.fillMaxSize()
-                        ) { page ->
-                            when (VesperDockTab.entries[page]) {
-                                VesperDockTab.HOME -> WelcomeScreen(
-                                    isDragHovering = uiState.overlay.isDragHovering,
-                                    recentMedia = uiState.recentMedia,
-                                    folders = uiState.library.folders,
-                                    libraryMedia = uiState.library.mediaItems,
-                                    isScanningLibrary = uiState.library.isScanning,
-                                    themeMode = uiState.preferences.themeMode,
-                                    onOpenFilesClick = { launchOpenFiles(false) },
-                                    onAutoScanStorageClick = requestAutoScanStorage,
-                                    onRescanFoldersClick = viewModel::rescanLibrary,
-                                    onOpenFolderClick = viewModel::openFolderFromHome,
-                                    onOpenRecentClick = viewModel::openRecentItem,
-                                    onRemoveRecentClick = viewModel::removeRecentItem,
-                                    onClearRecentsClick = viewModel::clearRecentHistory,
-                                    onCycleThemeClick = viewModel::cycleThemeMode,
-                                    selectedFolderUri = uiState.library.selectedFolderUri,
-                                    viewMode = uiState.library.viewMode,
-                                    searchQuery = uiState.library.searchQuery,
-                                    qualityFilter = uiState.library.qualityFilter,
-                                    sortOrder = uiState.library.sortOrder,
-                                    scanProgress = uiState.library.scanProgress,
-                                    onSelectFolder = viewModel::selectLibraryFolder,
-                                    onToggleViewMode = viewModel::toggleLibraryViewMode,
-                                    onSearchQueryChange = viewModel::setLibrarySearchQuery,
-                                    onQualityFilterChange = viewModel::setLibraryQualityFilter,
-                                    onSortOrderChange = viewModel::setLibrarySortOrder,
-                                    onPlayLibraryItem = viewModel::playLibraryItem,
-                                    onAddToPlaylist = viewModel::addLibraryItemToPlaylist,
-                                    onDeleteMediaItem = viewModel::deleteLibraryMediaItem,
-                                    thumbnailPathsByUri = thumbnailPathsByUri,
-                                    statusMessage = uiState.library.statusMessage,
-                                    onDismissStatus = viewModel::dismissLibraryStatus,
-                                    hasLeftSidebar = useLeftSidebar,
-                                    hasMiniPlayer = showMiniPlayer,
-                                    isActivePage = uiState.overlay.activeDockTab == VesperDockTab.HOME
-                                )
+                        .vesperBackdropSource(shellBackdropState)
+                ) { page ->
+                    when (VesperDockTab.entries[page]) {
+                        VesperDockTab.HOME -> WelcomeScreen(
+                            isDragHovering = uiState.overlay.isDragHovering,
+                            recentMedia = uiState.recentMedia,
+                            folders = uiState.library.folders,
+                            libraryMedia = uiState.library.mediaItems,
+                            isScanningLibrary = uiState.library.isScanning,
+                            themeMode = uiState.preferences.themeMode,
+                            onOpenFilesClick = { launchOpenFiles(false) },
+                            onAutoScanStorageClick = requestAutoScanStorage,
+                            onRescanFoldersClick = viewModel::rescanLibrary,
+                            onOpenFolderClick = viewModel::openFolderFromHome,
+                            onOpenRecentClick = viewModel::openRecentItem,
+                            onRemoveRecentClick = viewModel::removeRecentItem,
+                            onClearRecentsClick = viewModel::clearRecentHistory,
+                            onCycleThemeClick = viewModel::cycleThemeMode,
+                            selectedFolderUri = uiState.library.selectedFolderUri,
+                            viewMode = uiState.library.viewMode,
+                            searchQuery = uiState.library.searchQuery,
+                            qualityFilter = uiState.library.qualityFilter,
+                            sortOrder = uiState.library.sortOrder,
+                            scanProgress = uiState.library.scanProgress,
+                            onSelectFolder = viewModel::selectLibraryFolder,
+                            onNavigateFolderUp = viewModel::navigateFolderUp,
+                            onToggleViewMode = viewModel::toggleLibraryViewMode,
+                            onSearchQueryChange = viewModel::setLibrarySearchQuery,
+                            onQualityFilterChange = viewModel::setLibraryQualityFilter,
+                            onSortOrderChange = viewModel::setLibrarySortOrder,
+                            onPlayLibraryItem = viewModel::playLibraryItem,
+                            onPlayNextItem = viewModel::playNextLibraryItem,
+                            onAddToPlaylist = viewModel::addLibraryItemToPlaylist,
+                            onDeleteMediaItem = viewModel::deleteLibraryMediaItem,
+                            thumbnailPathsByUri = thumbnailPathsByUri,
+                            statusMessage = uiState.library.statusMessage,
+                            onDismissStatus = viewModel::dismissLibraryStatus,
+                            hasLeftSidebar = useLeftSidebar,
+                            hasMiniPlayer = showMiniPlayer,
+                            isActivePage = showNavigationShell && uiState.overlay.activeDockTab == VesperDockTab.HOME,
+                            homeMediaFilter = uiState.preferences.homeMediaFilter,
+                            onHomeMediaFilterChange = viewModel::setHomeMediaFilter,
+                            favorites = uiState.favorites,
+                            favoriteUris = uiState.favoriteUris,
+                            onToggleFavoriteItem = viewModel::toggleFavoriteForLibraryItem,
+                            onPlayFavoritesClick = viewModel::playFavorites,
+                            isLibraryLoaded = uiState.library.isLibraryLoaded
+                        )
 
-                                VesperDockTab.NETWORK -> NetworkScreen(
-                                    streamHistory = uiState.streamHistory,
-                                    onPlayUrl = viewModel::openStreamUrl,
-                                    onRemoveUrl = viewModel::removeStreamHistory,
-                                    onClearHistory = viewModel::clearStreamHistory,
-                                    isOffline = uiState.playback.isOffline,
-                                    hasLeftSidebar = useLeftSidebar,
-                                    hasMiniPlayer = showMiniPlayer
-                                )
+                        VesperDockTab.NETWORK -> NetworkScreen(
+                            streamHistory = uiState.streamHistory,
+                            onPlayUrl = viewModel::openStreamUrl,
+                            onRemoveUrl = viewModel::removeStreamHistory,
+                            onClearHistory = viewModel::clearStreamHistory,
+                            isOffline = uiState.playback.isOffline,
+                            hasLeftSidebar = useLeftSidebar,
+                            hasMiniPlayer = showMiniPlayer
+                        )
 
-                                VesperDockTab.SETTINGS -> {
-                                    LaunchedEffect(uiState.overlay.activeDockTab) {
-                                        if (uiState.overlay.activeDockTab == VesperDockTab.SETTINGS) {
-                                            viewModel.refreshStorageStats()
-                                        }
-                                    }
-                                    SettingsScreen(
-                                        preferences = uiState.preferences,
-                                        onBack = {
-                                            viewModel.closeSettings()
-                                            pagerScope.launch {
-                                                mainPagerState.animateScrollToPage(VesperDockTab.HOME.ordinal)
-                                            }
-                                        },
-                                        onDefaultSpeedChange = viewModel::setDefaultSpeed,
-                                        onSkipSecondsChange = viewModel::setSkipSeconds,
-                                        onResumeEnabledChange = viewModel::setResumeEnabled,
-                                        onBackgroundAudioEnabledChange = viewModel::setBackgroundAudioEnabled,
-                                        onAutoPipEnabledChange = viewModel::setAutoPipEnabled,
-                                        onSubtitleStyleChange = viewModel::setSubtitleStyle,
-                                        onSubtitleColorChange = viewModel::setSubtitleColor,
-                                        onSubtitleFontSizeChange = viewModel::setSubtitleFontSizeSp,
-                                        onGestureBrightnessVolumeChange = viewModel::setGestureBrightnessVolumeEnabled,
-                                        onGestureHorizontalSeekChange = viewModel::setGestureHorizontalSeekEnabled,
-                                        onGestureDoubleTapSeekChange = viewModel::setGestureDoubleTapSeekEnabled,
-                                        onGesturePinchZoomChange = viewModel::setGesturePinchZoomEnabled,
-                                        onGestureLongPress2xChange = viewModel::setGestureLongPress2xEnabled,
-                                        onThemeModeChange = viewModel::setThemeMode,
-                                        onAccentOptionChange = viewModel::setAccentOption,
-                                        storageSummary = com.example.ui.screens.SettingsStorageSummary(
-                                            thumbnailCacheBytes = uiState.overlay.thumbnailCacheBytes,
-                                            indexedFolderCount = uiState.library.folders.size,
-                                            indexedItemCount = uiState.library.mediaItems.size,
-                                            watchHistoryCount = uiState.recentMedia.size,
-                                            streamHistoryCount = uiState.streamHistory.size
-                                        ),
-                                        onClearThumbnailCache = viewModel::clearThumbnailCache,
-                                        onClearWatchHistory = viewModel::clearWatchHistoryFromSettings,
-                                        onClearStreamHistory = viewModel::clearStreamHistoryFromSettings,
-                                        storageStatusMessage = uiState.overlay.storageStatusMessage,
-                                        onDismissStorageStatus = viewModel::dismissStorageStatus,
-                                        isPipSupported = isPipSupported,
-                                        onOpenAbout = viewModel::openAbout,
-                                        showBackButton = false,
-                                        handleBack = uiState.overlay.activeDockTab == VesperDockTab.SETTINGS,
-                                        hasMiniPlayer = showMiniPlayer
-                                    )
+                        VesperDockTab.SETTINGS -> {
+                            LaunchedEffect(uiState.overlay.activeDockTab) {
+                                if (uiState.overlay.activeDockTab == VesperDockTab.SETTINGS) {
+                                    viewModel.refreshStorageStats()
                                 }
                             }
+                            SettingsScreen(
+                                preferences = uiState.preferences,
+                                onBack = {
+                                    viewModel.closeSettings()
+                                    pagerScope.launch {
+                                        mainPagerState.animateScrollToPage(VesperDockTab.HOME.ordinal)
+                                    }
+                                },
+                                onDefaultSpeedChange = viewModel::setDefaultSpeed,
+                                onSkipSecondsChange = viewModel::setSkipSeconds,
+                                onResumeEnabledChange = viewModel::setResumeEnabled,
+                                onBackgroundAudioEnabledChange = viewModel::setBackgroundAudioEnabled,
+                                onAutoPipEnabledChange = viewModel::setAutoPipEnabled,
+                                onAutoRotateVideoChange = viewModel::setAutoRotateVideoEnabled,
+                                onSubtitleStyleChange = viewModel::setSubtitleStyle,
+                                onSubtitleColorChange = viewModel::setSubtitleColor,
+                                onSubtitleFontSizeChange = viewModel::setSubtitleFontSizeSp,
+                                onGestureBrightnessVolumeChange = viewModel::setGestureBrightnessVolumeEnabled,
+                                onGestureHorizontalSeekChange = viewModel::setGestureHorizontalSeekEnabled,
+                                onGestureDoubleTapSeekChange = viewModel::setGestureDoubleTapSeekEnabled,
+                                onGesturePinchZoomChange = viewModel::setGesturePinchZoomEnabled,
+                                onGestureLongPress2xChange = viewModel::setGestureLongPress2xEnabled,
+                                onThemeModeChange = viewModel::setThemeMode,
+                                onAccentOptionChange = viewModel::setAccentOption,
+                                storageSummary = com.example.ui.screens.SettingsStorageSummary(
+                                    thumbnailCacheBytes = uiState.overlay.thumbnailCacheBytes,
+                                    indexedFolderCount = uiState.library.folders.size,
+                                    indexedItemCount = uiState.library.mediaItems.size,
+                                    watchHistoryCount = uiState.recentMedia.size,
+                                    streamHistoryCount = uiState.streamHistory.size
+                                ),
+                                onClearThumbnailCache = viewModel::clearThumbnailCache,
+                                onClearWatchHistory = viewModel::clearWatchHistoryFromSettings,
+                                onClearStreamHistory = viewModel::clearStreamHistoryFromSettings,
+                                storageStatusMessage = uiState.overlay.storageStatusMessage,
+                                onDismissStorageStatus = viewModel::dismissStorageStatus,
+                                isPipSupported = isPipSupported,
+                                onOpenAbout = viewModel::openAbout,
+                                showBackButton = false,
+                                handleBack = showNavigationShell && uiState.overlay.activeDockTab == VesperDockTab.SETTINGS,
+                                hasMiniPlayer = showMiniPlayer
+                            )
                         }
-
-                        AppRootRoute.ABOUT -> AboutScreen(
-                            onBack = viewModel::closeAbout
-                        )
-
-                        AppRootRoute.NOW_PLAYING_AUDIO -> NowPlayingAudioScreen(
-                            uiState = uiState,
-                            cachedThumbnailPath = uiState.playback.mediaUri?.toString()?.let { thumbnailPathsByUri[it] },
-                            onMinimize = viewModel::minimizePlayer,
-                            onCloseMedia = viewModel::closeMedia,
-                            onStop = viewModel::stopPlayback,
-                            onPlayPause = viewModel::togglePlayPause,
-                            onPreviousTrack = viewModel::previousTrack,
-                            onNextTrack = viewModel::nextTrack,
-                            onSeek = viewModel::seekTo,
-                            onScrubbingChanged = viewModel::onScrubbingChanged,
-                            onToggleRemainingTime = viewModel::toggleRemainingTimeDisplay,
-                            onToggleShuffle = viewModel::toggleShuffle,
-                            onCycleRepeat = viewModel::cycleRepeatMode,
-                            onAppendFiles = { launchOpenFiles(true) },
-                            onAppendFolder = { launchOpenFolder(true) },
-                            onTogglePlaylist = viewModel::togglePlaylist,
-                            onDismissPlaylist = viewModel::dismissPlaylist,
-                            onPlayPlaylistIndex = viewModel::playPlaylistIndex,
-                            onReorderPlaylistItem = viewModel::reorderPlaylistItem,
-                            onRemovePlaylistItem = viewModel::removePlaylistItem,
-                            onOpenSheet = viewModel::openSheet,
-                            onDismissSheet = viewModel::dismissSheet,
-                            onLoadSubtitleFile = launchOpenSubtitle,
-                            onSelectSubtitleTrack = viewModel::selectSubtitleTrack,
-                            onDisableSubtitles = viewModel::disableSubtitles,
-                            onSubtitleSizeChange = viewModel::setSubtitleFontSizeSp,
-                            onSubtitleColorChange = viewModel::setSubtitleColor,
-                            onSelectAudioTrack = viewModel::selectAudioTrack,
-                            onSelectSpeed = viewModel::setPlaybackSpeed,
-                            onToggleQuickSettings = viewModel::toggleQuickSettings,
-                            onDismissQuickSettings = viewModel::dismissQuickSettings,
-                            onSubtitleDelayChange = viewModel::setSubtitleDelayMs,
-                            onAudioDelayChange = viewModel::setAudioDelayMs,
-                            onEqualizerEnabledChange = viewModel::setEqualizerEnabled,
-                            onSelectEqualizerPreset = viewModel::selectEqualizerPreset,
-                            onEqualizerBandChange = viewModel::setEqualizerBandLevel,
-                            onSelectSleepTimer = viewModel::setSleepTimer,
-                            onSetAbPointA = viewModel::setAbRepeatPointA,
-                            onSetAbPointB = viewModel::setAbRepeatPointB,
-                            onClearAbRepeat = viewModel::clearAbRepeat,
-                            progressFlow = viewModel.playbackProgress
-                        )
-
-                        AppRootRoute.PLAYER -> PlayerScreen(
-                            player = viewModel.player,
-                            uiState = uiState,
-                            isPipSupported = isPipSupported,
-                            currentBrightness = windowBrightness,
-                            onPlayPause = viewModel::togglePlayPause,
-                            onStop = viewModel::stopPlayback,
-                            onPreviousTrack = viewModel::previousTrack,
-                            onNextTrack = viewModel::nextTrack,
-                            onSeek = viewModel::seekTo,
-                            onScrubbingChanged = viewModel::onScrubbingChanged,
-                            onSkipBack = viewModel::skipBackward,
-                            onSkipForward = viewModel::skipForward,
-                            onVolumeChange = { v -> viewModel.setVolume(v, showHud = false) },
-                            onVolumeGestureChange = { v -> viewModel.setVolume(v, showHud = true) },
-                            onBrightnessGestureChange = { b ->
-                                windowBrightness = b
-                                val lp = activity.window.attributes
-                                lp.screenBrightness = b.coerceIn(0.05f, 1f)
-                                activity.window.attributes = lp
-                                viewModel.onBrightnessGestureChanged(b)
-                            },
-                            onSeekGesturePreview = viewModel::onSeekGesturePreview,
-                            onSeekGestureCommitted = viewModel::onSeekGestureCommitted,
-                            onSeekGestureCancelled = viewModel::onSeekGestureCancelled,
-                            onZoomGestureChange = viewModel::onZoomGestureChanged,
-                            onToggleMute = viewModel::toggleMute,
-                            onToggleFullscreen = viewModel::toggleFullscreen,
-                            onExitFullscreen = viewModel::exitFullscreen,
-                            onToggleOrientation = {
-                                val isLandscape = activity.resources.configuration.orientation ==
-                                    Configuration.ORIENTATION_LANDSCAPE
-                                activity.requestedOrientation = if (isLandscape) {
-                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                                } else {
-                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                }
-                            },
-                            onToggleRemainingTime = viewModel::toggleRemainingTimeDisplay,
-                            onLongPressSpeedStart = viewModel::startLongPressSpeedBoost,
-                            onLongPressSpeedEnd = viewModel::endLongPressSpeedBoost,
-                            onEnterPip = onRequestEnterPip,
-                            onToggleScreenLock = viewModel::toggleScreenLock,
-                            onVideoBoundsChanged = onVideoBoundsChanged,
-                            onOpenFiles = { launchOpenFiles(false) },
-                            onAppendFiles = { launchOpenFiles(true) },
-                            onAppendFolder = { launchOpenFolder(true) },
-                            onCloseMedia = viewModel::closeMedia,
-                            onRetry = viewModel::retry,
-                            onTogglePlaylist = viewModel::togglePlaylist,
-                            onDismissPlaylist = viewModel::dismissPlaylist,
-                            onPlayPlaylistIndex = viewModel::playPlaylistIndex,
-                            onReorderPlaylistItem = viewModel::reorderPlaylistItem,
-                            onRemovePlaylistItem = viewModel::removePlaylistItem,
-                            onToggleShuffle = viewModel::toggleShuffle,
-                            onCycleRepeat = viewModel::cycleRepeatMode,
-                            onOpenSheet = viewModel::openSheet,
-                            onDismissSheet = viewModel::dismissSheet,
-                            onLoadSubtitleFile = launchOpenSubtitle,
-                            onSelectSubtitleTrack = viewModel::selectSubtitleTrack,
-                            onDisableSubtitles = viewModel::disableSubtitles,
-                            onSubtitleSizeChange = viewModel::setSubtitleFontSizeSp,
-                            onSubtitleColorChange = viewModel::setSubtitleColor,
-                            onSelectAudioTrack = viewModel::selectAudioTrack,
-                            onSelectSpeed = viewModel::setPlaybackSpeed,
-                            onCycleAspectRatio = viewModel::cycleAspectRatioMode,
-                            onToggleQuickSettings = viewModel::toggleQuickSettings,
-                            onDismissQuickSettings = viewModel::dismissQuickSettings,
-                            onSubtitleDelayChange = viewModel::setSubtitleDelayMs,
-                            onAudioDelayChange = viewModel::setAudioDelayMs,
-                            onEqualizerEnabledChange = viewModel::setEqualizerEnabled,
-                            onSelectEqualizerPreset = viewModel::selectEqualizerPreset,
-                            onEqualizerBandChange = viewModel::setEqualizerBandLevel,
-                            onSelectSleepTimer = viewModel::setSleepTimer,
-                            onSetAbPointA = viewModel::setAbRepeatPointA,
-                            onSetAbPointB = viewModel::setAbRepeatPointB,
-                            onClearAbRepeat = viewModel::clearAbRepeat,
-                            onSurfaceTap = viewModel::onVideoSurfaceTap,
-                            onPointerMovement = viewModel::onPointerMovement,
-                            onHoverControlsChanged = viewModel::onControlsHoverChanged,
-                            progressFlow = viewModel.playbackProgress
-                        )
                     }
                 }
 
-                // Floating Mini Player (Screen 9) + iOS 27 Liquid Glass Bottom Dock stacked cleanly at bottom
+                // Floating Mini Player (Screen 9) + iOS 27 Liquid Glass Bottom Dock stacked cleanly above MAIN_SHELL
                 androidx.compose.foundation.layout.Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                 ) {
-                    androidx.compose.animation.AnimatedVisibility(
+                    AnimatedVisibility(
                         visible = showMiniPlayer,
                         enter = fadeIn(tween(VesperMotion.StandardDurationMs)) +
                             slideInVertically(tween(VesperMotion.StandardDurationMs)) { it / 2 },
@@ -939,6 +981,8 @@ private fun VesperAppRoot(
                             onClose = viewModel::closeMedia,
                             backdropState = shellBackdropState,
                             progressFlow = viewModel.playbackProgress,
+                            isFavorite = isCurrentFavorite,
+                            onToggleFavorite = viewModel::toggleFavoriteForCurrent,
                             modifier = Modifier
                                 .padding(horizontal = VesperTheme.spacing.screenMargin)
                                 .then(
@@ -953,7 +997,7 @@ private fun VesperAppRoot(
                         )
                     }
 
-                    androidx.compose.animation.AnimatedVisibility(
+                    AnimatedVisibility(
                         visible = showNavigationShell && !useLeftSidebar,
                         enter = fadeIn(tween(VesperMotion.StandardDurationMs)) +
                             slideInVertically(tween(VesperMotion.StandardDurationMs)) { it / 2 },
@@ -968,11 +1012,186 @@ private fun VesperAppRoot(
                         )
                     }
                 }
+
+                // Overlay 1: Apple Music-inspired Full Audio Player
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = activeRoute == AppRootRoute.NOW_PLAYING_AUDIO,
+                    enter = fadeIn(tween(VesperMotion.EmphasizedDurationMs)) +
+                        slideInVertically(tween(VesperMotion.EmphasizedDurationMs)) { it / 8 },
+                    exit = fadeOut(tween(VesperMotion.StandardDurationMs)) +
+                        slideOutVertically(tween(VesperMotion.StandardDurationMs)) { it / 8 },
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    NowPlayingAudioScreen(
+                        uiState = uiState,
+                        cachedThumbnailPath = uiState.playback.mediaUri?.toString()?.let { thumbnailPathsByUri[it] },
+                        onMinimize = viewModel::minimizePlayer,
+                        onCloseMedia = viewModel::closeMedia,
+                        onStop = viewModel::stopPlayback,
+                        onPlayPause = viewModel::togglePlayPause,
+                        onPreviousTrack = viewModel::previousTrack,
+                        onNextTrack = viewModel::nextTrack,
+                        onSeek = viewModel::seekTo,
+                        onScrubbingChanged = viewModel::onScrubbingChanged,
+                        onToggleRemainingTime = viewModel::toggleRemainingTimeDisplay,
+                        onToggleShuffle = viewModel::toggleShuffle,
+                        onCycleRepeat = viewModel::cycleRepeatMode,
+                        onAppendFiles = { launchOpenFiles(true) },
+                        onAppendFolder = { launchOpenFolder(true) },
+                        onTogglePlaylist = viewModel::togglePlaylist,
+                        onDismissPlaylist = viewModel::dismissPlaylist,
+                        onPlayPlaylistIndex = viewModel::playPlaylistIndex,
+                        onReorderPlaylistItem = viewModel::reorderPlaylistItem,
+                        onRemovePlaylistItem = viewModel::removePlaylistItem,
+                        onOpenSheet = viewModel::openSheet,
+                        onDismissSheet = viewModel::dismissSheet,
+                        onLoadSubtitleFile = launchOpenSubtitle,
+                        onSelectSubtitleTrack = viewModel::selectSubtitleTrack,
+                        onDisableSubtitles = viewModel::disableSubtitles,
+                        onSubtitleSizeChange = viewModel::setSubtitleFontSizeSp,
+                        onSubtitleColorChange = viewModel::setSubtitleColor,
+                        onSelectAudioTrack = viewModel::selectAudioTrack,
+                        onSelectSpeed = viewModel::setPlaybackSpeed,
+                        onToggleQuickSettings = viewModel::toggleQuickSettings,
+                        onDismissQuickSettings = viewModel::dismissQuickSettings,
+                        onSubtitleDelayChange = viewModel::setSubtitleDelayMs,
+                        onAudioDelayChange = viewModel::setAudioDelayMs,
+                        onEqualizerEnabledChange = viewModel::setEqualizerEnabled,
+                        onSelectEqualizerPreset = viewModel::selectEqualizerPreset,
+                        onEqualizerBandChange = viewModel::setEqualizerBandLevel,
+                        onSelectSleepTimer = viewModel::setSleepTimer,
+                        onSetAbPointA = viewModel::setAbRepeatPointA,
+                        onSetAbPointB = viewModel::setAbRepeatPointB,
+                        onClearAbRepeat = viewModel::clearAbRepeat,
+                        progressFlow = viewModel.playbackProgress,
+                        spectrumBandsFlow = viewModel.spectrumBands,
+                        isFavorite = isCurrentFavorite,
+                        onToggleFavorite = viewModel::toggleFavoriteForCurrent,
+                        onImportLyrics = launchOpenLyrics,
+                        onBassBoostChange = viewModel::setBassBoostStrength,
+                        onVirtualizerChange = viewModel::setVirtualizerStrength
+                    )
+                }
+
+                // Overlay 2: Full-Bleed Video Player
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = activeRoute == AppRootRoute.PLAYER,
+                    enter = fadeIn(tween(VesperMotion.EmphasizedDurationMs)),
+                    exit = fadeOut(tween(VesperMotion.StandardDurationMs)),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    PlayerScreen(
+                        player = viewModel.player,
+                        uiState = uiState,
+                        isPipSupported = isPipSupported,
+                        currentBrightness = windowBrightness,
+                        onPlayPause = viewModel::togglePlayPause,
+                        onStop = viewModel::stopPlayback,
+                        onPreviousTrack = viewModel::previousTrack,
+                        onNextTrack = viewModel::nextTrack,
+                        onSeek = viewModel::seekTo,
+                        onScrubbingChanged = viewModel::onScrubbingChanged,
+                        onSkipBack = viewModel::skipBackward,
+                        onSkipForward = viewModel::skipForward,
+                        onVolumeChange = { v -> viewModel.setVolume(v, showHud = false) },
+                        onVolumeGestureChange = { v -> viewModel.setVolume(v, showHud = true) },
+                        onBrightnessGestureChange = { b ->
+                            windowBrightness = b
+                            val lp = activity.window.attributes
+                            lp.screenBrightness = b.coerceIn(0.05f, 1f)
+                            activity.window.attributes = lp
+                            viewModel.onBrightnessGestureChanged(b)
+                        },
+                        onSeekGesturePreview = viewModel::onSeekGesturePreview,
+                        onSeekGestureCommitted = viewModel::onSeekGestureCommitted,
+                        onSeekGestureCancelled = viewModel::onSeekGestureCancelled,
+                        onZoomGestureChange = viewModel::onZoomGestureChanged,
+                        onToggleMute = viewModel::toggleMute,
+                        onToggleFullscreen = viewModel::toggleFullscreen,
+                        onExitFullscreen = viewModel::exitFullscreen,
+                        onToggleOrientation = {
+                            val isLandscape = activity.resources.configuration.orientation ==
+                                Configuration.ORIENTATION_LANDSCAPE
+                            val target = if (isLandscape) {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            }
+                            manualOrientationOverride = target
+                            activity.requestedOrientation = target
+                        },
+                        onToggleRemainingTime = viewModel::toggleRemainingTimeDisplay,
+                        onLongPressSpeedStart = viewModel::startLongPressSpeedBoost,
+                        onLongPressSpeedEnd = viewModel::endLongPressSpeedBoost,
+                        onEnterPip = onRequestEnterPip,
+                        onToggleScreenLock = viewModel::toggleScreenLock,
+                        onVideoBoundsChanged = onVideoBoundsChanged,
+                        onOpenFiles = { launchOpenFiles(false) },
+                        onAppendFiles = { launchOpenFiles(true) },
+                        onAppendFolder = { launchOpenFolder(true) },
+                        onCloseMedia = viewModel::closeMedia,
+                        onRetry = viewModel::retry,
+                        onTogglePlaylist = viewModel::togglePlaylist,
+                        onDismissPlaylist = viewModel::dismissPlaylist,
+                        onPlayPlaylistIndex = viewModel::playPlaylistIndex,
+                        onReorderPlaylistItem = viewModel::reorderPlaylistItem,
+                        onRemovePlaylistItem = viewModel::removePlaylistItem,
+                        onToggleShuffle = viewModel::toggleShuffle,
+                        onCycleRepeat = viewModel::cycleRepeatMode,
+                        onOpenSheet = viewModel::openSheet,
+                        onDismissSheet = viewModel::dismissSheet,
+                        onLoadSubtitleFile = launchOpenSubtitle,
+                        onSelectSubtitleTrack = viewModel::selectSubtitleTrack,
+                        onDisableSubtitles = viewModel::disableSubtitles,
+                        onSubtitleSizeChange = viewModel::setSubtitleFontSizeSp,
+                        onSubtitleColorChange = viewModel::setSubtitleColor,
+                        onSelectAudioTrack = viewModel::selectAudioTrack,
+                        onSelectSpeed = viewModel::setPlaybackSpeed,
+                        onCycleAspectRatio = viewModel::cycleAspectRatioMode,
+                        onToggleQuickSettings = viewModel::toggleQuickSettings,
+                        onDismissQuickSettings = viewModel::dismissQuickSettings,
+                        onSubtitleDelayChange = viewModel::setSubtitleDelayMs,
+                        onAudioDelayChange = viewModel::setAudioDelayMs,
+                        onEqualizerEnabledChange = viewModel::setEqualizerEnabled,
+                        onSelectEqualizerPreset = viewModel::selectEqualizerPreset,
+                        onEqualizerBandChange = viewModel::setEqualizerBandLevel,
+                        onSelectSleepTimer = viewModel::setSleepTimer,
+                        onSetAbPointA = viewModel::setAbRepeatPointA,
+                        onSetAbPointB = viewModel::setAbRepeatPointB,
+                        onClearAbRepeat = viewModel::clearAbRepeat,
+                        onSurfaceTap = viewModel::onVideoSurfaceTap,
+                        onPointerMovement = viewModel::onPointerMovement,
+                        onHoverControlsChanged = viewModel::onControlsHoverChanged,
+                        progressFlow = viewModel.playbackProgress,
+                        onBassBoostChange = viewModel::setBassBoostStrength,
+                        onVirtualizerChange = viewModel::setVirtualizerStrength,
+                        onToggleVideoMirror = viewModel::toggleVideoMirror,
+                        onCaptureScreenshot = onCaptureScreenshot,
+                        onPlayAsAudio = viewModel::switchVideoToAudioMode,
+                        onPlayNextItem = viewModel::playNextLibraryItem,
+                        onAddLibraryItemToQueue = viewModel::addLibraryItemToPlaylist,
+                        onPlayLibraryItem = viewModel::playLibraryItem,
+                        favoriteUris = uiState.favoriteUris,
+                        onToggleFavoriteItem = viewModel::toggleFavoriteForLibraryItem,
+                        onToggleFavoriteCurrent = viewModel::toggleFavoriteForCurrent
+                    )
+                }
+
+                // Overlay 3: About & Licenses Screen
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = activeRoute == AppRootRoute.ABOUT,
+                    enter = fadeIn(tween(VesperMotion.StandardDurationMs)),
+                    exit = fadeOut(tween(VesperMotion.FastDurationMs)),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    AboutScreen(onBack = viewModel::closeAbout)
+                }
             }
         }
 
-        // First-run permissions & Auto Scan setup (shown once on fresh install)
+        // First-run permissions & Auto Scan setup (shown once on fresh install after library state is loaded)
         val showFirstRunOnboarding = uiState.preferencesLoaded &&
+            uiState.library.isLibraryLoaded &&
             !uiState.preferences.hasCompletedOnboarding &&
             uiState.library.folders.isEmpty() &&
             !uiState.playback.hasMedia

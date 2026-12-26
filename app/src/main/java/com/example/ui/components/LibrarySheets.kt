@@ -23,9 +23,12 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -253,7 +256,10 @@ fun LibraryItemActionSheet(
     onAddToPlaylist: () -> Unit,
     onShowDetails: () -> Unit,
     onRequestDelete: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onPlayNext: (() -> Unit)? = null,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null
 ) {
     val colors = VesperTheme.colors
     val spacing = VesperTheme.spacing
@@ -291,6 +297,15 @@ fun LibraryItemActionSheet(
                 testTag = "library_context_play",
                 onClick = onPlay
             )
+            if (onPlayNext != null) {
+                ActionSheetRow(
+                    icon = Icons.Rounded.QueuePlayNext,
+                    label = stringResource(R.string.library_action_play_next),
+                    tint = colors.textPrimary,
+                    testTag = "library_context_play_next",
+                    onClick = onPlayNext
+                )
+            }
             ActionSheetRow(
                 icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                 label = stringResource(R.string.library_action_add_playlist),
@@ -298,6 +313,15 @@ fun LibraryItemActionSheet(
                 testTag = "library_context_add_playlist",
                 onClick = onAddToPlaylist
             )
+            if (onToggleFavorite != null) {
+                ActionSheetRow(
+                    icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    label = stringResource(if (isFavorite) R.string.action_unlove else R.string.action_love),
+                    tint = if (isFavorite) Color(0xFFE5486A) else colors.textPrimary,
+                    testTag = "library_context_favorite",
+                    onClick = onToggleFavorite
+                )
+            }
             ActionSheetRow(
                 icon = Icons.Rounded.Info,
                 label = stringResource(R.string.library_action_details),

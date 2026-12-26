@@ -18,6 +18,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
@@ -35,24 +37,37 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -60,15 +75,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,6 +106,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,6 +116,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
 import com.example.R
+import com.example.data.LibraryMediaEntity
 import com.example.playback.AspectRatioMode
 import com.example.playback.EqualizerPreset
 import com.example.playback.GestureHudState
@@ -134,7 +155,8 @@ private enum class DragGestureMode {
     VOLUME,
     SEEK,
     ZOOM,
-    LONG_PRESS_2X
+    LONG_PRESS_2X,
+    PORTRAIT_SWIPE_DOWN
 }
 
 /**
@@ -211,7 +233,18 @@ fun PlayerScreen(
     onPointerMovement: () -> Unit,
     onHoverControlsChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    progressFlow: StateFlow<PlaybackProgress>? = null
+    progressFlow: StateFlow<PlaybackProgress>? = null,
+    onBassBoostChange: (Int) -> Unit = {},
+    onVirtualizerChange: (Int) -> Unit = {},
+    onToggleVideoMirror: () -> Unit = {},
+    onCaptureScreenshot: () -> Unit = {},
+    onPlayAsAudio: () -> Unit = {},
+    onPlayNextItem: (LibraryMediaEntity) -> Unit = {},
+    onAddLibraryItemToQueue: (LibraryMediaEntity) -> Unit = {},
+    onPlayLibraryItem: (List<LibraryMediaEntity>, Int) -> Unit = { _, _ -> },
+    favoriteUris: Set<String> = emptySet(),
+    onToggleFavoriteItem: (LibraryMediaEntity) -> Unit = {},
+    onToggleFavoriteCurrent: () -> Unit = {}
 ) {
     val playback = uiState.playback
     val overlay = uiState.overlay
@@ -265,12 +298,28 @@ fun PlayerScreen(
     val latestOnLongPressSpeedStart by rememberUpdatedState(onLongPressSpeedStart)
     val latestOnLongPressSpeedEnd by rememberUpdatedState(onLongPressSpeedEnd)
 
+    var isPortraitQueueOpen by remember { mutableStateOf(false) }
+
+    val currentFolderFiles = remember(uiState.library.mediaItems, playback.mediaUri) {
+        val currentUriStr = playback.mediaUri?.toString()
+        val currentEntity = currentUriStr?.let { uriStr ->
+            uiState.library.mediaItems.firstOrNull { it.uriString == uriStr }
+        }
+        val bucketKey = currentEntity?.folderTreeUri
+        if (bucketKey != null) {
+            uiState.library.mediaItems.filter { it.folderTreeUri == bucketKey }
+        } else {
+            emptyList()
+        }
+    }
+
     BackHandler(enabled = !overlay.isInPipMode) {
         when {
             overlay.isScreenLocked -> onToggleScreenLock()
             overlay.isQuickSettingsVisible -> onDismissQuickSettings()
             overlay.activeSheet != ActivePlayerSheet.NONE -> onDismissSheet()
             overlay.isPlaylistVisible -> onDismissPlaylist()
+            isPortraitQueueOpen -> isPortraitQueueOpen = false
             overlay.isFullscreen -> onExitFullscreen()
             else -> onCloseMedia()
         }
@@ -283,46 +332,62 @@ fun PlayerScreen(
             .testTag("player_screen_root")
     ) {
         val useSidePanelPlaylist = maxWidth >= 720.dp && !overlay.isInPipMode
+        val isPortraitViewport = maxHeight > maxWidth && !overlay.isFullscreen && !overlay.isInPipMode
+        val showPortraitSplit = isPortraitViewport && isPortraitQueueOpen && playback.mediaKind != MediaKind.AUDIO
+        val latestIsPortraitViewport by rememberUpdatedState(isPortraitViewport)
 
-        Row(modifier = Modifier.fillMaxSize()) {
-            // Primary media stage
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .background(
-                        if (playback.mediaKind == MediaKind.AUDIO) colors.background
-                        else colors.videoStageBackground
-                    )
-                    .onGloballyPositioned { coords ->
-                        onVideoBoundsChanged(coords.boundsInWindow().toAndroidRectF().toRect())
-                    }
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                if (event.type == PointerEventType.Move) {
-                                    latestOnPointerMovement()
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = if (showPortraitSplit) {
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .height(228.dp)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                }
+            ) {
+                // Primary media stage
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(
+                            if (playback.mediaKind == MediaKind.AUDIO) colors.background
+                            else colors.videoStageBackground
+                        )
+                        .onGloballyPositioned { coords ->
+                            onVideoBoundsChanged(coords.boundsInWindow().toAndroidRectF().toRect())
+                        }
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    if (event.type == PointerEventType.Move) {
+                                        latestOnPointerMovement()
+                                    }
                                 }
                             }
                         }
+                ) {
+                    // 1. Media surface (video with aspect ratio, mirror & pinch zoom OR minimal audio stage)
+                    if (playback.mediaKind == MediaKind.AUDIO) {
+                        MinimalAudioStage(
+                            title = playback.title,
+                            isPlaying = playback.isPlaying,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        AspectRatioVideoFrame(
+                            player = player,
+                            aspectRatioMode = prefs.aspectRatioMode,
+                            zoomScale = overlay.videoZoomScale,
+                            isMirrored = playback.isVideoMirrored,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
-            ) {
-                // 1. Media surface (video with aspect ratio & pinch zoom OR minimal audio stage)
-                if (playback.mediaKind == MediaKind.AUDIO) {
-                    MinimalAudioStage(
-                        title = playback.title,
-                        isPlaying = playback.isPlaying,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    AspectRatioVideoFrame(
-                        player = player,
-                        aspectRatioMode = prefs.aspectRatioMode,
-                        zoomScale = overlay.videoZoomScale,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
 
                 // 2. Unified touch gesture layer (tap, double-tap, left brightness, right volume, horizontal seek, pinch zoom)
                 if (!overlay.isInPipMode) {
@@ -425,14 +490,17 @@ fun PlayerScreen(
 
                                             if (mode == DragGestureMode.NONE) {
                                                 if (abs(totalDx) > touchSlop || abs(totalDy) > touchSlop) {
+                                                    val halfWidth = size.width / 2f
+                                                    val inCenterBand = abs(startX - halfWidth) < size.width * 0.22f
                                                     mode = if (abs(totalDx) > abs(totalDy) * 1.15f) {
                                                         if (latestCanSeek && latestHorizontalSeekGestureEnabled) {
                                                             DragGestureMode.SEEK
                                                         } else {
                                                             DragGestureMode.NONE
                                                         }
+                                                    } else if (latestIsPortraitViewport && inCenterBand && totalDy > touchSlop * 2f) {
+                                                        DragGestureMode.PORTRAIT_SWIPE_DOWN
                                                     } else if (latestBrightnessVolumeGestureEnabled) {
-                                                        val halfWidth = size.width / 2f
                                                         if (startX < halfWidth) {
                                                             initialBrightness = latestBrightness
                                                             DragGestureMode.BRIGHTNESS
@@ -459,6 +527,12 @@ fun PlayerScreen(
                                                     val delta = -totalDy / (height * 0.65f)
                                                     val next = (initialVolume + delta).coerceIn(0f, 1f)
                                                     latestOnVolumeChange(next)
+                                                    change.consume()
+                                                }
+                                                DragGestureMode.PORTRAIT_SWIPE_DOWN -> {
+                                                    if (totalDy > 96f) {
+                                                        isPortraitQueueOpen = true
+                                                    }
                                                     change.consume()
                                                 }
                                                 DragGestureMode.SEEK -> {
@@ -548,9 +622,9 @@ fun PlayerScreen(
                         )
                     }
 
-                    // 7. Minimal floating translucent controls overlay (hidden when locked or quick settings open)
+                    // 7. Minimal floating translucent controls overlay (hidden when locked, quick settings, or portrait split)
                     PlayerControlsOverlay(
-                        visible = overlay.controlsVisible && !overlay.isScreenLocked && !overlay.isQuickSettingsVisible,
+                        visible = overlay.controlsVisible && !overlay.isScreenLocked && !overlay.isQuickSettingsVisible && !showPortraitSplit,
                         playback = playback,
                         skipSeconds = prefs.skipSeconds,
                         isFullscreen = overlay.isFullscreen,
@@ -583,6 +657,97 @@ fun PlayerScreen(
                         progressFlow = effectiveProgressFlow
                     )
 
+                    // Compact expand/play bar when in Portrait Split mode
+                    if (showPortraitSplit) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable { isPortraitQueueOpen = false }
+                                .padding(10.dp)
+                        ) {
+                            Surface(
+                                onClick = { isPortraitQueueOpen = false },
+                                color = Color(0x8A000000),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("portrait_split_expand_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ExpandLess,
+                                        contentDescription = stringResource(R.string.action_done),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(R.string.action_done),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                            Surface(
+                                onClick = onPlayPause,
+                                color = Color(0x8A000000),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(52.dp)
+                                    .testTag("portrait_split_play_pause")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = stringResource(
+                                            if (playback.isPlaying) R.string.cd_pause else R.string.cd_play
+                                        ),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Subtle Portrait swipe-down handle pill (visible when controls are visible in portrait)
+                    if (isPortraitViewport && !showPortraitSplit && overlay.controlsVisible && !overlay.isScreenLocked && !overlay.isQuickSettingsVisible) {
+                        Surface(
+                            onClick = { isPortraitQueueOpen = true },
+                            color = Color(0x66000000),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(top = 56.dp)
+                                .heightIn(min = 48.dp)
+                                .testTag("portrait_queue_toggle_pill")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.9f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.portrait_queue_title),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White.copy(alpha = 0.92f)
+                                )
+                            }
+                        }
+                    }
+
                     // 7b. Screen 6 — Quick Settings Slide-Over Panel
                     QuickSettingsSlideOverPanel(
                         visible = overlay.isQuickSettingsVisible && !overlay.isScreenLocked,
@@ -598,7 +763,12 @@ fun PlayerScreen(
                         onSetAbPointA = onSetAbPointA,
                         onSetAbPointB = onSetAbPointB,
                         onClearAbRepeat = onClearAbRepeat,
-                        onStopPlayback = onStop
+                        onStopPlayback = onStop,
+                        onBassBoostChange = onBassBoostChange,
+                        onVirtualizerChange = onVirtualizerChange,
+                        onToggleVideoMirror = onToggleVideoMirror,
+                        onCaptureScreenshot = onCaptureScreenshot,
+                        onPlayAsAudio = onPlayAsAudio
                     )
 
                     // 8. Screen Lock minimal floating unlock button
@@ -704,6 +874,26 @@ fun PlayerScreen(
             }
         }
 
+            // Portrait Split Folder & Queue Drawer (Issue 9 — Apple Music / YouTube style)
+            if (showPortraitSplit) {
+                PortraitFolderQueuePanel(
+                    playback = playback,
+                    folderFiles = currentFolderFiles,
+                    favoriteUris = favoriteUris,
+                    onCloseSplit = { isPortraitQueueOpen = false },
+                    onToggleFavoriteCurrent = onToggleFavoriteCurrent,
+                    onPlayPlaylistIndex = onPlayPlaylistIndex,
+                    onPlayLibraryItem = onPlayLibraryItem,
+                    onPlayNextItem = onPlayNextItem,
+                    onAddLibraryItemToQueue = onAddLibraryItemToQueue,
+                    onToggleFavoriteItem = onToggleFavoriteItem,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                )
+            }
+        }
+
         // Bottom sheet playlist on phones
         if (!useSidePanelPlaylist && !overlay.isInPipMode && overlay.isPlaylistVisible) {
             PlaylistBottomSheet(
@@ -753,10 +943,11 @@ private fun AspectRatioVideoFrame(
     player: Player,
     aspectRatioMode: AspectRatioMode,
     zoomScale: Float,
+    isMirrored: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val zoomModifier = Modifier.graphicsLayer(
-        scaleX = zoomScale,
+        scaleX = if (isMirrored) -zoomScale else zoomScale,
         scaleY = zoomScale
     )
 
@@ -1392,6 +1583,255 @@ private fun PlaybackErrorCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(text = stringResource(R.string.action_open_file))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PortraitFolderQueuePanel(
+    playback: com.example.playback.PlaybackSnapshot,
+    folderFiles: List<LibraryMediaEntity>,
+    favoriteUris: Set<String>,
+    onCloseSplit: () -> Unit,
+    onToggleFavoriteCurrent: () -> Unit,
+    onPlayPlaylistIndex: (Int) -> Unit,
+    onPlayLibraryItem: (List<LibraryMediaEntity>, Int) -> Unit,
+    onPlayNextItem: (LibraryMediaEntity) -> Unit,
+    onAddLibraryItemToQueue: (LibraryMediaEntity) -> Unit,
+    onToggleFavoriteItem: (LibraryMediaEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = VesperTheme.colors
+    val spacing = VesperTheme.spacing
+    val currentUriStr = playback.mediaUri?.toString()
+    val isCurrentLoved = currentUriStr != null && currentUriStr in favoriteUris
+    val upcomingQueue = remember(playback.playlist, playback.currentIndex) {
+        if (playback.currentIndex in playback.playlist.indices) {
+            playback.playlist.mapIndexed { idx, item -> idx to item }
+                .filter { (idx, _) -> idx > playback.currentIndex }
+        } else {
+            emptyList()
+        }
+    }
+
+    Surface(
+        color = colors.background,
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        modifier = modifier
+            .border(
+                width = 0.6.dp,
+                color = colors.textSecondary.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+            )
+            .testTag("portrait_folder_queue_drawer")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+        ) {
+            // Active video header + Heart + Collapse handle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.screenMargin, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = playback.title.ifBlank { stringResource(R.string.untitled_media) },
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(R.string.portrait_queue_title),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.accent
+                    )
+                }
+                IconButton(
+                    onClick = onToggleFavoriteCurrent,
+                    modifier = Modifier.testTag("portrait_current_favorite_button")
+                ) {
+                    Icon(
+                        imageVector = if (isCurrentLoved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = stringResource(R.string.cd_favorite_toggle),
+                        tint = if (isCurrentLoved) colors.accent else colors.textSecondary
+                    )
+                }
+                IconButton(
+                    onClick = onCloseSplit,
+                    modifier = Modifier.testTag("portrait_drawer_close_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandLess,
+                        contentDescription = stringResource(R.string.action_done),
+                        tint = colors.textPrimary
+                    )
+                }
+            }
+
+            HorizontalDivider(color = colors.textSecondary.copy(alpha = 0.12f))
+
+            LazyColumn(
+                contentPadding = PaddingValues(horizontal = spacing.screenMargin, vertical = spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                if (upcomingQueue.isNotEmpty()) {
+                    item(key = "up_next_header") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.queue_playing_next_header, upcomingQueue.size),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.textPrimary
+                            )
+                        }
+                    }
+
+                    itemsIndexed(
+                        items = upcomingQueue,
+                        key = { _, (idx, item) -> "q_${idx}_${item.uri}" }
+                    ) { _, (playlistIdx, item) ->
+                        Surface(
+                            onClick = { onPlayPlaylistIndex(playlistIdx) },
+                            color = colors.panel.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    0.6.dp,
+                                    colors.textSecondary.copy(alpha = 0.14f),
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .testTag("portrait_up_next_$playlistIdx")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (item.mediaKind == MediaKind.AUDIO) Icons.Rounded.MusicNote else Icons.Rounded.Movie,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (folderFiles.isNotEmpty()) {
+                    item(key = "folder_files_header") {
+                        Text(
+                            text = stringResource(R.string.portrait_folder_files_header, folderFiles.size),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.textPrimary,
+                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
+                        )
+                    }
+
+                    itemsIndexed(
+                        items = folderFiles,
+                        key = { _, entity -> "folder_${entity.uriString}" }
+                    ) { idx, entity ->
+                        val isActive = entity.uriString == currentUriStr
+                        val isFav = entity.uriString in favoriteUris
+                        Surface(
+                            onClick = { onPlayLibraryItem(folderFiles, idx) },
+                            color = if (isActive) colors.accentContainer.copy(alpha = 0.4f) else Color.Transparent,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    width = if (isActive) 1.dp else 0.6.dp,
+                                    color = if (isActive) colors.accent.copy(alpha = 0.55f) else colors.textSecondary.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .testTag("portrait_folder_item_$idx")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entity.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
+                                        ),
+                                        color = if (isActive) colors.accent else colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (entity.durationMs > 0L) {
+                                        Text(
+                                            text = formatTimecode(entity.durationMs),
+                                            style = VesperTheme.timecodeStyle,
+                                            color = colors.textSecondary
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onToggleFavoriteItem(entity) },
+                                    modifier = Modifier.testTag("portrait_folder_fav_$idx")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        contentDescription = stringResource(R.string.cd_favorite_toggle),
+                                        tint = if (isFav) colors.accent else colors.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onPlayNextItem(entity) },
+                                    modifier = Modifier.testTag("portrait_folder_play_next_$idx")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.QueuePlayNext,
+                                        contentDescription = stringResource(R.string.library_action_play_next),
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onAddLibraryItemToQueue(entity) },
+                                    modifier = Modifier.testTag("portrait_folder_add_queue_$idx")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                        contentDescription = stringResource(R.string.library_action_add_playlist),
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -2,28 +2,27 @@ package com.example.ui.screens
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -38,17 +37,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -64,6 +67,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,13 +76,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -86,10 +93,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.LibraryRepository
@@ -97,35 +104,48 @@ import com.example.playback.EqualizerPreset
 import com.example.playback.MediaTrackOption
 import com.example.playback.PlaybackProgress
 import com.example.playback.PlaybackSnapshot
+import com.example.playback.PlaylistItem
+import com.example.playback.RealTimeSpectrumAudioProcessor
 import com.example.playback.RepeatMode
 import com.example.playback.SleepTimerOption
+import com.example.playback.VesperPlayerHolder
 import com.example.playback.formatSpeedLabel
 import com.example.playback.formatTimecode
 import com.example.ui.ActivePlayerSheet
 import com.example.ui.PlayerUiState
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlin.math.abs
+import com.example.ui.components.AppleMusicLyricsView
+import com.example.ui.components.MiniVinylDiscThumb
 import com.example.ui.components.PlayerOptionsModalSheet
 import com.example.ui.components.PlaylistBottomSheet
 import com.example.ui.components.PlaylistSidePanel
 import com.example.ui.components.QuickSettingsSlideOverPanel
+import com.example.ui.components.RealTimeVisualizerView
 import com.example.ui.components.VesperIconButtonWithTooltip
+import com.example.ui.components.VesperVinylArtwork
 import com.example.ui.theme.SubtitleColorOption
 import com.example.ui.theme.VesperMotion
 import com.example.ui.theme.VesperTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
-import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.roundToLong
-import kotlin.math.sin
+
+private enum class AudioStageTab {
+    ARTWORK,
+    LYRICS,
+    QUEUE
+}
 
 /**
- * Screen 9 — Full Now-Playing Audio Screen:
- * Expands from the Mini Player bar into a minimal luxury audio stage with large artwork,
- * live codec telemetry, scrubbing timeline, Shuffle/Previous/Play-Pause/Next/Repeat transport,
- * Quick Settings (EQ, Sleep Timer, Speed, A-B Repeat), and adaptive Queue/Track sheets.
- * Minimizing returns smoothly to browsing while audio continues uninterrupted.
+ * Screen 9 — Apple Music-inspired Full Now-Playing Audio Stage:
+ * - Ambient diffused backdrop matching the active artwork (or studio obsidian warmth for vinyl)
+ * - Centered 3D rotating Vinyl LP Sleeve when no cover art exists (and elevated vinyl/album stage when art exists)
+ * - Live 24-band real-time audio spectrum visualizer directly under the stage
+ * - Smooth one-tap switching between Artwork, Apple Music Synced Lyrics (auto-detected + .lrc import), and Up Next Queue
+ * - Heart / Loved toggle, Shuffle/Prev/Play-Pause/Next/Repeat transport, EQ + Bass Boost + 3D Virtualizer
+ * - Swipe-down handle to minimize cleanly into the floating Mini Player
  */
 @Composable
 fun NowPlayingAudioScreen(
@@ -170,7 +190,13 @@ fun NowPlayingAudioScreen(
     onSetAbPointB: () -> Unit,
     onClearAbRepeat: () -> Unit,
     modifier: Modifier = Modifier,
-    progressFlow: StateFlow<PlaybackProgress>? = null
+    progressFlow: StateFlow<PlaybackProgress>? = null,
+    spectrumBandsFlow: StateFlow<FloatArray> = VesperPlayerHolder.spectrumProcessor.spectrumBands,
+    isFavorite: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
+    onImportLyrics: () -> Unit = {},
+    onBassBoostChange: (Int) -> Unit = {},
+    onVirtualizerChange: (Int) -> Unit = {}
 ) {
     val playback = uiState.playback
     val overlay = uiState.overlay
@@ -182,8 +208,13 @@ fun NowPlayingAudioScreen(
         MutableStateFlow(PlaybackProgress(playback.positionMs, playback.bufferedPositionMs, playback.durationMs))
     }
 
+    var activeTab by remember { mutableStateOf(AudioStageTab.ARTWORK) }
+
+    val initialArt = remember(playback.mediaUri, cachedThumbnailPath) {
+        LibraryRepository.getCachedArtworkSync(playback.mediaUri, cachedThumbnailPath)
+    }
     val artworkBitmap by produceState<Bitmap?>(
-        initialValue = null,
+        initialValue = initialArt,
         key1 = playback.mediaUri,
         key2 = cachedThumbnailPath
     ) {
@@ -194,12 +225,13 @@ fun NowPlayingAudioScreen(
         )
     }
 
-    // Back minimizes cleanly to the floating Mini Player so audio stays uninterrupted
+    // Back closes active overlays/tabs cleanly, then minimizes to floating Mini Player
     BackHandler {
         when {
             overlay.isQuickSettingsVisible -> onDismissQuickSettings()
             overlay.activeSheet != ActivePlayerSheet.NONE -> onDismissSheet()
             overlay.isPlaylistVisible -> onDismissPlaylist()
+            activeTab != AudioStageTab.ARTWORK -> activeTab = AudioStageTab.ARTWORK
             else -> onMinimize()
         }
     }
@@ -211,6 +243,35 @@ fun NowPlayingAudioScreen(
             .testTag("now_playing_screen")
     ) {
         val isWideLayout = maxWidth >= 720.dp
+
+        // Apple Music diffused ambient backdrop behind the stage
+        Box(modifier = Modifier.fillMaxSize()) {
+            val bmp = artworkBitmap
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(0.32f)
+                        .blur(64.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                colors.accent.copy(alpha = if (bmp == null) 0.14f else 0.08f),
+                                colors.background.copy(alpha = 0.86f),
+                                colors.background.copy(alpha = 0.97f)
+                            )
+                        )
+                    )
+            )
+        }
 
         Row(modifier = Modifier.fillMaxSize()) {
             Box(
@@ -226,12 +287,46 @@ fun NowPlayingAudioScreen(
                         .padding(horizontal = if (isWideLayout) spacing.xl else spacing.lg),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Top Bar: Minimize chevron, header/queue counter, Playlist, Info
+                    // Swipe-down grabber handle (dedicated drag target so top bar buttons never lose clicks)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pointerInput(Unit) {
+                                var dragAccum = 0f
+                                detectVerticalDragGestures(
+                                    onDragEnd = { dragAccum = 0f },
+                                    onVerticalDrag = { _, dragAmount ->
+                                        dragAccum += dragAmount
+                                        if (dragAccum > 72f) {
+                                            dragAccum = 0f
+                                            onMinimize()
+                                        }
+                                    }
+                                )
+                            }
+                            .padding(top = 6.dp, bottom = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(38.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(colors.textMuted.copy(alpha = 0.45f))
+                        )
+                    }
+
                     NowPlayingTopBar(
                         playback = playback,
-                        isPlaylistVisible = overlay.isPlaylistVisible,
+                        isPlaylistVisible = overlay.isPlaylistVisible || activeTab == AudioStageTab.QUEUE,
                         onMinimize = onMinimize,
-                        onTogglePlaylist = onTogglePlaylist,
+                        onTogglePlaylist = {
+                            if (isWideLayout) {
+                                onTogglePlaylist()
+                            } else {
+                                activeTab = if (activeTab == AudioStageTab.QUEUE) AudioStageTab.ARTWORK else AudioStageTab.QUEUE
+                            }
+                        },
                         onOpenInfo = { onOpenSheet(ActivePlayerSheet.VIDEO_INFO) }
                     )
 
@@ -240,83 +335,202 @@ fun NowPlayingAudioScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .widthIn(max = 980.dp)
-                                .padding(vertical = spacing.lg),
+                                .widthIn(max = 1040.dp)
+                                .padding(vertical = spacing.md),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(spacing.xl)
                         ) {
-                            Box(
+                            // Left Stage: Vinyl / Artwork + Real-time Visualizer
+                            Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
-                                contentAlignment = Alignment.Center
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
                             ) {
-                                NowPlayingArtworkCard(
+                                NowPlayingArtworkStage(
                                     artwork = artworkBitmap,
                                     isPlaying = playback.isPlaying,
                                     modifier = Modifier
-                                        .widthIn(max = 360.dp)
+                                        .widthIn(max = 350.dp)
                                         .fillMaxWidth()
+                                )
+                                Spacer(modifier = Modifier.height(18.dp))
+                                RealTimeVisualizerView(
+                                    spectrumBandsFlow = spectrumBandsFlow,
+                                    isPlaying = playback.isPlaying,
+                                    accentColor = colors.accent,
+                                    secondaryColor = colors.textSecondary,
+                                    modifier = Modifier
+                                        .widthIn(max = 320.dp)
+                                        .fillMaxWidth()
+                                        .height(34.dp)
                                 )
                             }
 
+                            // Right Stage: Lyrics OR Controls
                             Column(
                                 modifier = Modifier
                                     .weight(1.1f)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(spacing.lg)
+                                    .fillMaxHeight(),
+                                verticalArrangement = Arrangement.SpaceBetween
                             ) {
-                                NowPlayingTrackMeta(playback = playback, centered = false)
-                                NowPlayingTimeline(
-                                    playback = playback,
-                                    progressFlow = effectiveProgressFlow,
-                                    showRemainingTime = overlay.showRemainingTime,
-                                    onSeek = onSeek,
-                                    onScrubbingChanged = onScrubbingChanged,
-                                    onToggleRemainingTime = onToggleRemainingTime
-                                )
-                                NowPlayingTransportRow(
-                                    playback = playback,
-                                    onToggleShuffle = onToggleShuffle,
-                                    onPreviousTrack = onPreviousTrack,
-                                    onPlayPause = onPlayPause,
-                                    onNextTrack = onNextTrack,
-                                    onCycleRepeat = onCycleRepeat
-                                )
-                                NowPlayingUtilityStrip(
-                                    playback = playback,
-                                    onOpenSpeed = { onOpenSheet(ActivePlayerSheet.SPEED) },
-                                    onToggleQuickSettings = onToggleQuickSettings,
-                                    onCloseMedia = onCloseMedia
-                                )
+                                if (activeTab == AudioStageTab.LYRICS) {
+                                    AppleMusicLyricsView(
+                                        lyrics = playback.lyrics,
+                                        progressFlow = effectiveProgressFlow,
+                                        onSeekToMs = onSeek,
+                                        onImportLyrics = onImportLyrics,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth()
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.weight(0.25f))
+                                    NowPlayingTrackMeta(
+                                        playback = playback,
+                                        isFavorite = isFavorite,
+                                        onToggleFavorite = onToggleFavorite,
+                                        centered = false
+                                    )
+                                    Spacer(modifier = Modifier.weight(0.25f))
+                                }
+
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    NowPlayingTimeline(
+                                        playback = playback,
+                                        progressFlow = effectiveProgressFlow,
+                                        showRemainingTime = overlay.showRemainingTime,
+                                        onSeek = onSeek,
+                                        onScrubbingChanged = onScrubbingChanged,
+                                        onToggleRemainingTime = onToggleRemainingTime
+                                    )
+                                    NowPlayingTransportRow(
+                                        playback = playback,
+                                        onToggleShuffle = onToggleShuffle,
+                                        onPreviousTrack = onPreviousTrack,
+                                        onPlayPause = onPlayPause,
+                                        onNextTrack = onNextTrack,
+                                        onCycleRepeat = onCycleRepeat
+                                    )
+                                    AppleMusicBottomToolbar(
+                                        playback = playback,
+                                        activeTab = activeTab,
+                                        onSelectTab = { activeTab = it },
+                                        onOpenSpeed = { onOpenSheet(ActivePlayerSheet.SPEED) },
+                                        onToggleQuickSettings = onToggleQuickSettings,
+                                        onCloseMedia = onCloseMedia
+                                    )
+                                }
                             }
                         }
                     } else {
+                        // Portrait Apple Music Layout: Swappable Main Stage (Artwork / Synced Lyrics / Up Next Queue)
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
                                 .widthIn(max = 480.dp)
-                                .verticalScroll(rememberScrollState())
-                                .padding(vertical = spacing.md),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.SpaceEvenly
+                                .padding(bottom = spacing.sm),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            NowPlayingArtworkCard(
-                                artwork = artworkBitmap,
-                                isPlaying = playback.isPlaying,
+                            // Top expandable Stage (Artwork + Visualizer OR Synced Lyrics OR Up Next Queue)
+                            BoxWithConstraints(
                                 modifier = Modifier
-                                    .padding(vertical = spacing.sm)
-                                    .widthIn(max = 310.dp)
-                                    .fillMaxWidth(0.86f)
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .clipToBounds(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val stageMaxHeight = maxHeight
+                                val stageMaxWidth = maxWidth
+                                AnimatedContent(
+                                    targetState = activeTab,
+                                    transitionSpec = {
+                                        fadeIn(tween(240)) togetherWith fadeOut(tween(180))
+                                    },
+                                    label = "audio_stage_tab"
+                                ) { tab ->
+                                    when (tab) {
+                                        AudioStageTab.ARTWORK -> {
+                                            val showVisualizer = stageMaxHeight >= 110.dp
+                                            val visualizerHeight = if (stageMaxHeight >= 160.dp) 30.dp else 20.dp
+                                            val gapHeight = if (stageMaxHeight >= 160.dp) 14.dp else 6.dp
+                                            val maxArtHeight = (
+                                                stageMaxHeight - if (showVisualizer) (visualizerHeight + gapHeight) else 0.dp
+                                            ).coerceAtLeast(64.dp)
+                                            // VesperVinylArtwork uses aspectRatio(1.36f) -> width <= height * 1.36f
+                                            val widthBoundByHeight = maxArtHeight * 1.36f
+                                            val targetArtWidth = minOf(
+                                                stageMaxWidth * 0.88f,
+                                                292.dp,
+                                                widthBoundByHeight
+                                            ).coerceAtLeast(88.dp)
+
+                                            Column(
+                                                modifier = Modifier.fillMaxSize(),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center
+                                            ) {
+                                                NowPlayingArtworkStage(
+                                                    artwork = artworkBitmap,
+                                                    isPlaying = playback.isPlaying,
+                                                    modifier = Modifier.width(targetArtWidth)
+                                                )
+                                                if (showVisualizer) {
+                                                    Spacer(modifier = Modifier.height(gapHeight))
+                                                    RealTimeVisualizerView(
+                                                        spectrumBandsFlow = spectrumBandsFlow,
+                                                        isPlaying = playback.isPlaying,
+                                                        accentColor = colors.accent,
+                                                        secondaryColor = colors.textSecondary,
+                                                        modifier = Modifier
+                                                            .widthIn(max = 280.dp)
+                                                            .fillMaxWidth(0.82f)
+                                                            .height(visualizerHeight)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        AudioStageTab.LYRICS -> {
+                                            AppleMusicLyricsView(
+                                                lyrics = playback.lyrics,
+                                                progressFlow = effectiveProgressFlow,
+                                                onSeekToMs = onSeek,
+                                                onImportLyrics = onImportLyrics,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+
+                                        AudioStageTab.QUEUE -> {
+                                            InlineAppleMusicQueueView(
+                                                playlist = playback.playlist,
+                                                currentIndex = playback.currentIndex,
+                                                isPlaying = playback.isPlaying,
+                                                onPlayIndex = onPlayPlaylistIndex,
+                                                onRemoveIndex = onRemovePlaylistItem,
+                                                onAddFiles = onAppendFiles,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Track Title, Artist, Codec pill, and Heart Favorite Button
+                            NowPlayingTrackMeta(
+                                playback = playback,
+                                isFavorite = isFavorite,
+                                onToggleFavorite = onToggleFavorite,
+                                centered = false
                             )
 
-                            Spacer(modifier = Modifier.height(spacing.md))
+                            Spacer(modifier = Modifier.height(6.dp))
 
-                            NowPlayingTrackMeta(playback = playback, centered = true)
-
-                            Spacer(modifier = Modifier.height(spacing.md))
-
+                            // Smooth Scrubbing Timeline
                             NowPlayingTimeline(
                                 playback = playback,
                                 progressFlow = effectiveProgressFlow,
@@ -326,8 +540,9 @@ fun NowPlayingAudioScreen(
                                 onToggleRemainingTime = onToggleRemainingTime
                             )
 
-                            Spacer(modifier = Modifier.height(spacing.md))
+                            Spacer(modifier = Modifier.height(6.dp))
 
+                            // Primary Transport Row
                             NowPlayingTransportRow(
                                 playback = playback,
                                 onToggleShuffle = onToggleShuffle,
@@ -337,10 +552,13 @@ fun NowPlayingAudioScreen(
                                 onCycleRepeat = onCycleRepeat
                             )
 
-                            Spacer(modifier = Modifier.height(spacing.lg))
+                            Spacer(modifier = Modifier.height(10.dp))
 
-                            NowPlayingUtilityStrip(
+                            // Apple Music Bottom Utility Bar: Lyrics, EQ, Speed, Queue, Close
+                            AppleMusicBottomToolbar(
                                 playback = playback,
+                                activeTab = activeTab,
+                                onSelectTab = { activeTab = it },
                                 onOpenSpeed = { onOpenSheet(ActivePlayerSheet.SPEED) },
                                 onToggleQuickSettings = onToggleQuickSettings,
                                 onCloseMedia = onCloseMedia
@@ -349,7 +567,7 @@ fun NowPlayingAudioScreen(
                     }
                 }
 
-                // Quick Settings Slide-Over Panel (EQ, Sleep Timer, Audio Delay, A-B Repeat)
+                // Quick Settings Slide-Over Panel (EQ, Bass Boost, Virtualizer, Sleep Timer, A-B Repeat)
                 QuickSettingsSlideOverPanel(
                     visible = overlay.isQuickSettingsVisible,
                     playback = playback,
@@ -364,10 +582,11 @@ fun NowPlayingAudioScreen(
                     onSetAbPointA = onSetAbPointA,
                     onSetAbPointB = onSetAbPointB,
                     onClearAbRepeat = onClearAbRepeat,
-                    onStopPlayback = onStop
+                    onStopPlayback = onStop,
+                    onBassBoostChange = onBassBoostChange,
+                    onVirtualizerChange = onVirtualizerChange
                 )
 
-                // Adaptive Track/Info/Speed Popover on wide viewports
                 if (isWideLayout) {
                     PlayerOptionsModalSheet(
                         activeSheet = overlay.activeSheet,
@@ -415,7 +634,6 @@ fun NowPlayingAudioScreen(
             }
         }
 
-        // Bottom sheets on phones (< 720.dp)
         if (!isWideLayout && overlay.isPlaylistVisible) {
             PlaylistBottomSheet(
                 playlist = playback.playlist,
@@ -471,7 +689,7 @@ private fun NowPlayingTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = spacing.xs),
+            .padding(vertical = spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -489,9 +707,11 @@ private fun NowPlayingTopBar(
             modifier = Modifier.weight(1f)
         ) {
             Text(
-                text = stringResource(R.string.now_playing_header),
+                text = playback.album.ifBlank { stringResource(R.string.now_playing_header) },
                 style = MaterialTheme.typography.labelLarge,
                 color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() }
             )
             if (playback.playlist.size > 1 && playback.currentIndex >= 0) {
@@ -529,102 +749,137 @@ private fun NowPlayingTopBar(
 }
 
 @Composable
-private fun NowPlayingArtworkCard(
+private fun NowPlayingArtworkStage(
     artwork: Bitmap?,
     isPlaying: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val colors = VesperTheme.colors
     val artScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.93f,
+        targetValue = if (isPlaying) 1f else 0.94f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessLow
         ),
         label = "now_playing_artwork_scale"
     )
-    val shape = RoundedCornerShape(VesperTheme.spacing.cardRadius)
 
-    Box(
+    // Always render the collector 3D rotating Vinyl LP Sleeve:
+    // - When album art exists, embed the album art inside the rotating vinyl center label!
+    // - When no album art exists, render the brushed iridescent metallic center label!
+    VesperVinylArtwork(
+        isPlaying = isPlaying,
+        centerArt = artwork,
         modifier = modifier
-            .aspectRatio(1f)
             .scale(artScale)
-            .shadow(
-                elevation = if (isPlaying) 6.dp else 2.dp,
-                shape = shape,
-                ambientColor = colors.glassShadow,
-                spotColor = colors.glassShadow
-            )
-            .clip(shape)
-            .background(colors.panel)
-            .testTag("now_playing_artwork"),
-        contentAlignment = Alignment.Center
-    ) {
-        if (artwork != null) {
-            Image(
-                bitmap = artwork.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            // Minimal luxury geometric audio artwork emblem with live subtle waveform bars
-            val infiniteTransition = rememberInfiniteTransition(label = "audio_art_wave")
-            val phase by infiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = (2.0 * PI).toFloat(),
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1900, easing = LinearEasing),
-                    repeatMode = AnimRepeatMode.Restart
-                ),
-                label = "audio_art_phase"
-            )
+            .testTag("now_playing_artwork")
+    )
+}
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.fillMaxSize()
+@Composable
+private fun InlineAppleMusicQueueView(
+    playlist: List<PlaylistItem>,
+    currentIndex: Int,
+    isPlaying: Boolean,
+    onPlayIndex: (Int) -> Unit,
+    onRemoveIndex: (Int) -> Unit,
+    onAddFiles: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = VesperTheme.colors
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("now_playing_inline_queue")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.queue_playing_next_header, playlist.size),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary
+            )
+            Surface(
+                onClick = onAddFiles,
+                color = colors.accentContainer,
+                contentColor = colors.onAccentContainer,
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier.heightIn(min = 36.dp)
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(92.dp)
-                        .clip(CircleShape)
-                        .background(colors.accentContainer),
-                    contentAlignment = Alignment.Center
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(44.dp)
+                    Text(
+                        text = stringResource(R.string.playlist_add_files),
+                        style = MaterialTheme.typography.labelMedium
                     )
                 }
+            }
+        }
 
-                Spacer(modifier = Modifier.height(26.dp))
-
-                Canvas(
+        LazyColumn(
+            contentPadding = PaddingValues(vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            itemsIndexed(
+                items = playlist,
+                key = { idx, item -> "${item.id}_$idx" }
+            ) { idx, item ->
+                val isCurrent = idx == currentIndex
+                Row(
                     modifier = Modifier
-                        .width(120.dp)
-                        .height(28.dp)
-                ) {
-                    val bars = 11
-                    val gap = size.width / (bars * 2f)
-                    val barW = gap
-                    for (i in 0 until bars) {
-                        val norm = if (isPlaying) {
-                            0.25f + 0.75f * ((sin(phase + i * 0.65f) + 1f) / 2f)
-                        } else {
-                            0.22f + 0.16f * ((i % 3) / 2f)
-                        }
-                        val barH = (size.height * norm).coerceAtLeast(4.dp.toPx())
-                        val x = i * (barW + gap) + gap * 0.5f
-                        val y = (size.height - barH) / 2f
-                        drawRoundRect(
-                            color = if (isPlaying) colors.accent else colors.textMuted,
-                            topLeft = Offset(x, y),
-                            size = Size(barW, barH),
-                            cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (isCurrent) colors.accentContainer.copy(alpha = 0.55f)
+                            else colors.panel.copy(alpha = 0.42f)
                         )
+                        .border(
+                            width = 0.5.dp,
+                            color = if (isCurrent) colors.accent.copy(alpha = 0.45f) else colors.divider.copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable { onPlayIndex(idx) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MiniVinylDiscThumb(
+                        isPlaying = isCurrent && isPlaying,
+                        accentColor = colors.accent,
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            color = if (isCurrent) colors.accent else colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (isCurrent) stringResource(R.string.queue_now_playing_label) else "#${idx + 1}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textMuted
+                        )
+                    }
+                    if (!isCurrent) {
+                        IconButton(onClick = { onRemoveIndex(idx) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cd_remove_item),
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -635,6 +890,8 @@ private fun NowPlayingArtworkCard(
 @Composable
 private fun NowPlayingTrackMeta(
     playback: PlaybackSnapshot,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     centered: Boolean
 ) {
     val colors = VesperTheme.colors
@@ -648,33 +905,68 @@ private fun NowPlayingTrackMeta(
         }.joinToString(" • ")
     }
 
-    Column(
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = playback.title.ifBlank { stringResource(R.string.untitled_media) },
-            style = MaterialTheme.typography.headlineSmall,
-            color = colors.textPrimary,
-            textAlign = if (centered) TextAlign.Center else TextAlign.Start,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag("now_playing_title")
-        )
+        Column(
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = playback.title.ifBlank { stringResource(R.string.untitled_media) },
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = colors.textPrimary,
+                textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("now_playing_title")
+            )
 
-        if (codecLine.isNotBlank()) {
-            Surface(
-                color = colors.panelElevated,
-                shape = RoundedCornerShape(999.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = codecLine,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                )
+                if (playback.artist.isNotBlank()) {
+                    Text(
+                        text = playback.artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                if (codecLine.isNotBlank()) {
+                    Surface(
+                        color = colors.panelElevated.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = codecLine,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
+        }
+
+        // Lark / Apple Music Heart Love toggle
+        IconButton(
+            onClick = onToggleFavorite,
+            modifier = Modifier.testTag("now_playing_favorite_button")
+        ) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                contentDescription = stringResource(R.string.cd_favorite_toggle),
+                tint = if (isFavorite) Color(0xFFE5486A) else colors.textSecondary,
+                modifier = Modifier.size(26.dp)
+            )
         }
     }
 }
@@ -746,7 +1038,7 @@ private fun NowPlayingTimeline(
             colors = SliderDefaults.colors(
                 thumbColor = colors.accent,
                 activeTrackColor = colors.accent,
-                inactiveTrackColor = colors.panelElevated
+                inactiveTrackColor = colors.panelElevated.copy(alpha = 0.7f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -768,7 +1060,7 @@ private fun NowPlayingTimeline(
             Box(
                 contentAlignment = Alignment.CenterEnd,
                 modifier = Modifier
-                    .heightIn(min = 36.dp)
+                    .heightIn(min = 32.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(enabled = !playback.isLiveStream && duration > 0L, role = Role.Button, onClick = onToggleRemainingTime)
                     .padding(horizontal = 4.dp)
@@ -826,7 +1118,7 @@ private fun NowPlayingTransportRow(
                 imageVector = Icons.Rounded.SkipPrevious,
                 contentDescription = stringResource(R.string.cd_previous_track),
                 tint = if (playback.canSkipPrevious) colors.textPrimary else colors.textMuted,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(36.dp)
             )
         }
 
@@ -836,7 +1128,8 @@ private fun NowPlayingTransportRow(
             color = colors.accent,
             contentColor = colors.onAccent,
             modifier = Modifier
-                .size(72.dp)
+                .size(68.dp)
+                .shadow(10.dp, CircleShape, ambientColor = colors.accent.copy(alpha = 0.45f))
                 .testTag("now_playing_play_pause_button")
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -859,7 +1152,7 @@ private fun NowPlayingTransportRow(
                 imageVector = Icons.Rounded.SkipNext,
                 contentDescription = stringResource(R.string.cd_next_track),
                 tint = if (playback.canSkipNext) colors.textPrimary else colors.textMuted,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(36.dp)
             )
         }
 
@@ -888,25 +1181,41 @@ private fun NowPlayingTransportRow(
 }
 
 @Composable
-private fun NowPlayingUtilityStrip(
+private fun AppleMusicBottomToolbar(
     playback: PlaybackSnapshot,
+    activeTab: AudioStageTab,
+    onSelectTab: (AudioStageTab) -> Unit,
     onOpenSpeed: () -> Unit,
     onToggleQuickSettings: () -> Unit,
     onCloseMedia: () -> Unit
 ) {
     val colors = VesperTheme.colors
-    val spacing = VesperTheme.spacing
+    val lyricsActive = activeTab == AudioStageTab.LYRICS
+    val queueActive = activeTab == AudioStageTab.QUEUE
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Playback speed chip
+        // Lyrics toggle (Apple Music bottom-left style)
+        IconButton(
+            onClick = { onSelectTab(if (lyricsActive) AudioStageTab.ARTWORK else AudioStageTab.LYRICS) },
+            modifier = Modifier.testTag("now_playing_lyrics_button")
+        ) {
+            Icon(
+                imageVector = if (lyricsActive) Icons.Rounded.Album else Icons.Rounded.Lyrics,
+                contentDescription = stringResource(R.string.lyrics_toggle_cd),
+                tint = if (lyricsActive || playback.lyrics != null) colors.accent else colors.textSecondary,
+                modifier = Modifier.size(23.dp)
+            )
+        }
+
+        // Speed pill
         Surface(
             onClick = onOpenSpeed,
             shape = RoundedCornerShape(999.dp),
-            color = colors.panelElevated,
+            color = colors.panelElevated.copy(alpha = 0.65f),
             contentColor = colors.textPrimary,
             modifier = Modifier
                 .heightIn(min = 48.dp)
@@ -914,7 +1223,7 @@ private fun NowPlayingUtilityStrip(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Text(
                     text = stringResource(R.string.speed_format, formatSpeedLabel(playback.playbackSpeed)),
@@ -924,11 +1233,11 @@ private fun NowPlayingUtilityStrip(
             }
         }
 
-        // Equalizer / Effects chip
+        // Equalizer + BassBoost + Virtualizer chip
         Surface(
             onClick = onToggleQuickSettings,
             shape = RoundedCornerShape(999.dp),
-            color = if (playback.equalizer.enabled) colors.accentContainer else colors.panelElevated,
+            color = if (playback.equalizer.enabled) colors.accentContainer else colors.panelElevated.copy(alpha = 0.65f),
             contentColor = if (playback.equalizer.enabled) colors.onAccentContainer else colors.textPrimary,
             modifier = Modifier
                 .heightIn(min = 48.dp)
@@ -936,8 +1245,8 @@ private fun NowPlayingUtilityStrip(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Equalizer,
@@ -952,31 +1261,30 @@ private fun NowPlayingUtilityStrip(
             }
         }
 
-        // Stop & Close button
-        Surface(
-            onClick = onCloseMedia,
-            shape = RoundedCornerShape(999.dp),
-            color = colors.panelElevated,
-            contentColor = colors.textSecondary,
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("now_playing_stop_button")
+        // Inline Queue toggle (Apple Music bottom-right style)
+        IconButton(
+            onClick = { onSelectTab(if (queueActive) AudioStageTab.ARTWORK else AudioStageTab.QUEUE) },
+            modifier = Modifier.testTag("now_playing_inline_queue_button")
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = stringResource(R.string.now_playing_stop_short),
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                contentDescription = stringResource(R.string.cd_playlist),
+                tint = if (queueActive) colors.accent else colors.textSecondary,
+                modifier = Modifier.size(23.dp)
+            )
+        }
+
+        // Close / Stop button
+        IconButton(
+            onClick = onCloseMedia,
+            modifier = Modifier.testTag("now_playing_stop_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.now_playing_stop_short),
+                tint = colors.textSecondary,
+                modifier = Modifier.size(21.dp)
+            )
         }
     }
 }

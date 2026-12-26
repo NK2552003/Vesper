@@ -137,7 +137,7 @@ class VesperUiCujTest {
         composeTestRule.waitForIdle()
 
         assertEquals("content://video/blade", openedRecentUri)
-        assertEquals("content://tree/movies", openedFolderKey)
+        assertEquals("${com.example.data.LibraryLogic.TREE_NODE_PREFIX}Movies", openedFolderKey)
         assertTrue(cycledTheme)
     }
 
@@ -505,7 +505,7 @@ class VesperUiCujTest {
         // Tap folder card on Home -> opens inline HomeFolderDetailView
         composeTestRule.onNodeWithTag("home_folder_card").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
-        assertEquals("content://tree/movies", selectedFolder)
+        assertEquals("${com.example.data.LibraryLogic.TREE_NODE_PREFIX}Movies", selectedFolder)
         composeTestRule.onNodeWithTag("home_folder_detail_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("folder_media_grid").assertIsDisplayed()
 
@@ -937,12 +937,12 @@ class VesperUiCujTest {
 
         composeTestRule.onNodeWithTag("now_playing_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("now_playing_quick_settings_button").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("now_playing_artwork").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("now_playing_title").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("now_playing_play_pause_button").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("now_playing_shuffle_button").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("now_playing_repeat_button").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("now_playing_eq_button").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("now_playing_artwork").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("now_playing_title").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("now_playing_play_pause_button").performClick()
+        composeTestRule.onNodeWithTag("now_playing_shuffle_button").performClick()
+        composeTestRule.onNodeWithTag("now_playing_repeat_button").performClick()
+        composeTestRule.onNodeWithTag("now_playing_eq_button").performClick()
         composeTestRule.onNodeWithTag("now_playing_minimize_button").performClick()
         composeTestRule.waitForIdle()
 
@@ -1108,5 +1108,134 @@ class VesperUiCujTest {
         composeTestRule.onNodeWithTag("live_stream_badge").assertDoesNotExist()
         composeTestRule.onNodeWithTag("total_duration_label").assertIsDisplayed()
         composeTestRule.onNodeWithText("--:--").assertIsDisplayed()
+    }
+
+    @Test
+    fun `WelcomeScreen exposes All-Videos-Audio filters and Loved collection card`() {
+        var activeFilter by mutableStateOf(LibraryMediaFilter.ALL)
+        var openedLovedFolder = false
+        val folders = listOf(
+            LibraryFolderEntity("ms://Movies", "Movies", 1L, 2L, 1)
+        )
+        val items = listOf(
+            LibraryMediaEntity("content://v1", "ms://Movies", "Cinema Clip", MediaKind.VIDEO.name)
+        )
+        val favs = listOf(
+            com.example.data.FavoriteMediaEntity("content://a1", "Nocturne", MediaKind.AUDIO.name, 200_000L, null, 1_000L)
+        )
+
+        composeTestRule.setContent {
+            VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
+                WelcomeScreen(
+                    isDragHovering = false,
+                    recentMedia = emptyList(),
+                    folders = folders,
+                    libraryMedia = items,
+                    isScanningLibrary = false,
+                    themeMode = ThemeMode.DARK,
+                    onOpenFilesClick = {},
+                    onRescanFoldersClick = {},
+                    onOpenFolderClick = { key ->
+                        if (key == com.example.data.LibraryLogic.FAVORITES_BUCKET_KEY) {
+                            openedLovedFolder = true
+                        }
+                    },
+                    onOpenRecentClick = {},
+                    onRemoveRecentClick = {},
+                    onClearRecentsClick = {},
+                    onCycleThemeClick = {},
+                    homeMediaFilter = activeFilter,
+                    onHomeMediaFilterChange = { activeFilter = it },
+                    favorites = favs,
+                    favoriteUris = setOf("content://a1")
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("home_loved_collection_card").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("home_filter_video").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(openedLovedFolder)
+        assertEquals(LibraryMediaFilter.VIDEO, activeFilter)
+    }
+
+    @Test
+    fun `QuickSettingsSlideOverPanel exposes Pro Video Tools and Bass Boost-Virtualizer sliders`() {
+        var mirrored = false
+        var screenshotTaken = false
+        var playedAsAudio = false
+        val snapshot = PlaybackSnapshot(
+            title = "Studio Demo.mkv",
+            mediaKind = MediaKind.VIDEO,
+            status = PlaybackStatus.READY,
+            isPlaying = true,
+            equalizer = EqualizerState(enabled = true, bassBoostStrength = 400, virtualizerStrength = 300)
+        )
+
+        composeTestRule.setContent {
+            VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
+                QuickSettingsSlideOverPanel(
+                    visible = true,
+                    playback = snapshot,
+                    isFullscreen = false,
+                    onDismiss = {},
+                    onSubtitleDelayChange = {},
+                    onAudioDelayChange = {},
+                    onEqualizerEnabledChange = {},
+                    onSelectEqualizerPreset = {},
+                    onEqualizerBandChange = { _, _ -> },
+                    onSelectSleepTimer = {},
+                    onSetAbPointA = {},
+                    onSetAbPointB = {},
+                    onClearAbRepeat = {},
+                    onStopPlayback = {},
+                    onToggleVideoMirror = { mirrored = true },
+                    onCaptureScreenshot = { screenshotTaken = true },
+                    onPlayAsAudio = { playedAsAudio = true }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("qs_video_mirror_button").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("qs_video_screenshot_button").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("qs_play_as_audio_button").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("qs_bass_boost_slider").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("qs_virtualizer_slider").performScrollTo().assertIsDisplayed()
+        composeTestRule.waitForIdle()
+
+        assertTrue(mirrored)
+        assertTrue(screenshotTaken)
+        assertTrue(playedAsAudio)
+    }
+
+    @Test
+    fun `SettingsScreen renders Auto-Rotate Video toggle`() {
+        var autoRotate by mutableStateOf(true)
+        composeTestRule.setContent {
+            VesperTheme(themeMode = ThemeMode.DARK, accentOption = AccentOption.CHAMPAGNE) {
+                SettingsScreen(
+                    preferences = UserPreferences(autoRotateVideoEnabled = autoRotate),
+                    onBack = {},
+                    onDefaultSpeedChange = {},
+                    onSkipSecondsChange = {},
+                    onResumeEnabledChange = {},
+                    onBackgroundAudioEnabledChange = {},
+                    onAutoRotateVideoChange = { autoRotate = it },
+                    onSubtitleStyleChange = {},
+                    onSubtitleFontSizeChange = {},
+                    onThemeModeChange = {},
+                    onAccentOptionChange = {},
+                    onOpenAbout = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_auto_rotate_switch").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(false, autoRotate)
     }
 }

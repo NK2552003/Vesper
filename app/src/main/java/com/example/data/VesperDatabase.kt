@@ -12,15 +12,17 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RecentMediaEntity::class,
         StreamUrlEntity::class,
         LibraryFolderEntity::class,
-        LibraryMediaEntity::class
+        LibraryMediaEntity::class,
+        FavoriteMediaEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class VesperDatabase : RoomDatabase() {
     abstract fun recentMediaDao(): RecentMediaDao
     abstract fun streamUrlDao(): StreamUrlDao
     abstract fun libraryDao(): LibraryDao
+    abstract fun favoriteMediaDao(): FavoriteMediaDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -76,6 +78,24 @@ abstract class VesperDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `favorite_media` (
+                        `uriString` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `mediaKind` TEXT NOT NULL,
+                        `durationMs` INTEGER NOT NULL,
+                        `thumbnailPath` TEXT,
+                        `addedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`uriString`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: VesperDatabase? = null
 
@@ -86,7 +106,7 @@ abstract class VesperDatabase : RoomDatabase() {
                     VesperDatabase::class.java,
                     "vesper_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

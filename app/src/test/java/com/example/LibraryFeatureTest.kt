@@ -351,4 +351,93 @@ class LibraryFeatureTest {
             )
         )
     }
+
+    @Test
+    fun `buildFolderTreeLevel groups nested subfolders hierarchically and supports media filter and parent navigation`() {
+        val prefix = com.example.data.LibraryRepository.STORAGE_BUCKET_PREFIX
+        val waVideoUri = "${prefix}Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Video"
+        val waAudioUri = "${prefix}Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Audio"
+        val moviesUri = "${prefix}Movies/SciFi"
+        val folders = listOf(
+            LibraryFolderEntity(waVideoUri, "WhatsApp Business Video", 1L, 2L, 1),
+            LibraryFolderEntity(waAudioUri, "WhatsApp Business Audio", 1L, 2L, 1),
+            LibraryFolderEntity(moviesUri, "SciFi", 1L, 2L, 1)
+        )
+        val items = listOf(
+            LibraryMediaEntity(
+                uriString = "content://wa/vid1",
+                folderTreeUri = waVideoUri,
+                title = "Demo.mp4",
+                mediaKind = MediaKind.VIDEO.name
+            ),
+            LibraryMediaEntity(
+                uriString = "content://wa/aud1",
+                folderTreeUri = waAudioUri,
+                title = "Track.mp3",
+                mediaKind = MediaKind.AUDIO.name
+            ),
+            LibraryMediaEntity(
+                uriString = "content://movies/dune",
+                folderTreeUri = moviesUri,
+                title = "Dune.mkv",
+                mediaKind = MediaKind.VIDEO.name
+            )
+        )
+
+        val rootAll = LibraryLogic.buildFolderTreeLevel(folders, items, parentBucketKey = null, mediaFilter = LibraryMediaFilter.ALL)
+        assertEquals(listOf("Movies", "WhatsApp Business"), rootAll.subfolders.map { it.displayName })
+        val waNode = rootAll.subfolders.first { it.displayName == "WhatsApp Business" }
+        assertEquals(2, waNode.itemCount)
+        assertEquals(2, waNode.subfolderCount)
+
+        // Drilling into WhatsApp Business reveals its subfolders
+        val waChildren = LibraryLogic.buildFolderTreeLevel(folders, items, parentBucketKey = waNode.bucketKey, mediaFilter = LibraryMediaFilter.ALL)
+        assertEquals(listOf("WhatsApp Business Audio", "WhatsApp Business Video"), waChildren.subfolders.map { it.displayName })
+
+        // Videos Only filter hides Audio subfolder
+        val waVideosOnly = LibraryLogic.buildFolderTreeLevel(folders, items, parentBucketKey = waNode.bucketKey, mediaFilter = LibraryMediaFilter.VIDEO)
+        assertEquals(listOf("WhatsApp Business Video"), waVideosOnly.subfolders.map { it.displayName })
+
+        // Parent back navigation goes WhatsApp Business Video -> WhatsApp Business -> root (null)
+        val childKey = waVideosOnly.subfolders.first().bucketKey
+        assertEquals(waNode.bucketKey, LibraryLogic.parentTreeBucketKey(childKey))
+        assertNull(LibraryLogic.parentTreeBucketKey(waNode.bucketKey))
+    }
+
+    @Test
+    fun `FavoriteMediaDao toggles and observes Loved media items cleanly`() = runBlocking {
+        val repo = com.example.data.FavoriteMediaRepository(database.favoriteMediaDao())
+        val added = repo.toggleFavorite("content://song/1", "Nocturne", MediaKind.AUDIO.name, 240_000L)
+        org.junit.Assert.assertTrue(added)
+        assertEquals(listOf("Nocturne"), repo.favorites.first().map { it.title })
+
+        val removed = repo.toggleFavorite("content://song/1", "Nocturne", MediaKind.AUDIO.name, 240_000L)
+        org.junit.Assert.assertFalse(removed)
+        assertEquals(0, repo.favorites.first().size)
+    }
+
+    @Test
+    fun `LyricsEngine parses synced LRC with multi-timestamps, offset, and finds active line index`() {
+        val rawLrc = """
+            [ti:Moonlight]
+            [offset:+500]
+            [00:10.00][00:40.00]Chorus line shines
+            [00:20.50]Second verse drifts softly
+        """.trimIndent()
+
+        val parsed = requireNotNull(
+            com.example.playback.LyricsEngine.parseLrc(rawLrc, sourceLabel = "Sidecar .lrc")
+        )
+        org.junit.Assert.assertTrue(parsed.isSynced)
+        assertEquals(3, parsed.lines.size)
+        assertEquals(10_500L, parsed.lines[0].timeMs)
+        assertEquals("Chorus line shines", parsed.lines[0].text)
+        assertEquals(21_000L, parsed.lines[1].timeMs)
+        assertEquals(40_500L, parsed.lines[2].timeMs)
+
+        assertEquals(-1, com.example.playback.LyricsEngine.findActiveLineIndex(parsed.lines, 5_000L))
+        assertEquals(0, com.example.playback.LyricsEngine.findActiveLineIndex(parsed.lines, 15_000L))
+        assertEquals(1, com.example.playback.LyricsEngine.findActiveLineIndex(parsed.lines, 25_000L))
+        assertEquals(2, com.example.playback.LyricsEngine.findActiveLineIndex(parsed.lines, 42_000L))
+    }
 }

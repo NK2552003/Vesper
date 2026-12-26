@@ -43,6 +43,8 @@ data class UserPreferences(
     val gestureDoubleTapSeekEnabled: Boolean = true,
     val gesturePinchZoomEnabled: Boolean = true,
     val gestureLongPress2xEnabled: Boolean = true,
+    val autoRotateVideoEnabled: Boolean = true,
+    val homeMediaFilter: LibraryMediaFilter = LibraryMediaFilter.ALL,
     val hasCompletedOnboarding: Boolean = false
 )
 
@@ -77,6 +79,8 @@ class UserPreferencesRepository(
         val GESTURE_DOUBLE_TAP_SEEK = booleanPreferencesKey("gesture_double_tap_seek")
         val GESTURE_PINCH_ZOOM = booleanPreferencesKey("gesture_pinch_zoom")
         val GESTURE_LONG_PRESS_2X = booleanPreferencesKey("gesture_long_press_2x")
+        val AUTO_ROTATE_VIDEO = booleanPreferencesKey("auto_rotate_video")
+        val HOME_MEDIA_FILTER = stringPreferencesKey("home_media_filter")
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
         val LAST_SESSION_URI = stringPreferencesKey("last_session_uri")
         val LAST_SESSION_TITLE = stringPreferencesKey("last_session_title")
@@ -119,6 +123,10 @@ class UserPreferencesRepository(
         val gestureDoubleTapSeek = prefs[Keys.GESTURE_DOUBLE_TAP_SEEK] ?: true
         val gesturePinchZoom = prefs[Keys.GESTURE_PINCH_ZOOM] ?: true
         val gestureLongPress2x = prefs[Keys.GESTURE_LONG_PRESS_2X] ?: true
+        val autoRotateVideo = prefs[Keys.AUTO_ROTATE_VIDEO] ?: true
+        val homeMediaFilter = prefs[Keys.HOME_MEDIA_FILTER]?.let { raw ->
+            LibraryMediaFilter.entries.firstOrNull { it.name == raw }
+        } ?: LibraryMediaFilter.ALL
         val hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false
 
         UserPreferences(
@@ -138,6 +146,8 @@ class UserPreferencesRepository(
             gestureDoubleTapSeekEnabled = gestureDoubleTapSeek,
             gesturePinchZoomEnabled = gesturePinchZoom,
             gestureLongPress2xEnabled = gestureLongPress2x,
+            autoRotateVideoEnabled = autoRotateVideo,
+            homeMediaFilter = homeMediaFilter,
             hasCompletedOnboarding = hasCompletedOnboarding
         )
     }
@@ -205,6 +215,14 @@ class UserPreferencesRepository(
 
     suspend fun setGestureLongPress2xEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.GESTURE_LONG_PRESS_2X] = enabled }
+    }
+
+    suspend fun setAutoRotateVideoEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.AUTO_ROTATE_VIDEO] = enabled }
+    }
+
+    suspend fun setHomeMediaFilter(filter: LibraryMediaFilter) {
+        dataStore.edit { it[Keys.HOME_MEDIA_FILTER] = filter.name }
     }
 
     val lastSession: Flow<LastPlaybackSession?> = dataStore.data.map { prefs ->
